@@ -5,7 +5,7 @@ Android-App von merkst.de: Abfahrten in der Nähe, für blinde, sehbehinderte un
 - Umgebung: die zehn nächsten Haltestellen, Favoriten, Suche
 - Tafel: Uhrzeit, Gleis, Ziel, Verspätung, Ausfall, Störungsmeldungen; frischt sich jede Minute auf
 - Fahrt: alle Halte, jeder führt zu seiner eigenen Tafel
-- Verkehrsmittel je Haltestelle an- und abwählbar, überall zurücksetzbar
+- Verkehrsmittel je Haltestelle oder für alle Haltestellen an- und abwählbar, überall zurücksetzbar
 - Kopieren legt die ganze Liste in die Zwischenablage
 
 Daten: [Transitous](https://transitous.org/sources/), dazu OpenStreetMap und Mitwirkende. Transitous verlangt quelloffene, nicht kommerzielle Nutzung, eine Kennung mit Kontakt und sparsame Abfragen (https://transitous.org/api/).

@@ -12,7 +12,7 @@ Fahrt: Tippen Sie eine Linie an und sehen Sie alle Halte. Jeder Halt führt zu s
 
 Favoriten und Suche: Merken Sie sich wichtige Haltestellen oder suchen Sie nach Namen, auch in den Nachbarländern.
 
-Verkehrsmittel: Wählen Sie für jede Haltestelle, was Sie sehen möchten, zum Beispiel nur Züge.
+Verkehrsmittel: Wählen Sie für jede Haltestelle oder für alle auf einmal, was Sie sehen möchten, zum Beispiel nur Züge.
 
 Kopieren: Eine Schaltfläche legt die ganze Liste in die Zwischenablage.
 

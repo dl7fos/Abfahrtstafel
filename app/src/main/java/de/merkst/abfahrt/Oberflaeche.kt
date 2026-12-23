@@ -38,6 +38,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.widget.AppCompatRadioButton
+import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import androidx.core.view.AccessibilityDelegateCompat
@@ -110,6 +111,7 @@ abstract class Grundseite : AppCompatActivity() {
     protected lateinit var inhalt: FrameLayout
     private lateinit var suchfeld: EditText
     private lateinit var leeren: ImageButton
+    private lateinit var optionen: ImageButton
     private lateinit var trefferListe: RecyclerView
     private lateinit var treffer: Liste
     private var gefunden = emptyList<Halt>()
@@ -137,7 +139,7 @@ abstract class Grundseite : AppCompatActivity() {
             setOnEditorActionListener { _, _, _ -> tastaturZu(); suchen(text.toString().trim(), sofort = true); true }
         }
         leeren = bildknopf("Suche leeren", R.drawable.s_leeren) { suchfeld.setText("") }.apply { visibility = View.GONE }
-        val optionen = bildknopf("Verkehrsmittel auswählen", R.drawable.s_optionen) { optionenZeigen() }
+        optionen = bildknopf("Verkehrsmittel", R.drawable.s_optionen) { optionenZeigen() }.apply { tooltipText = null }
         val logo = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             addView(ImageView(context).apply { setImageResource(R.drawable.logo_lok) }, LinearLayout.LayoutParams(dp(46), dp(46)))
@@ -203,18 +205,35 @@ abstract class Grundseite : AppCompatActivity() {
     protected open fun suchEnde() {}
     protected fun ueberschrift(t: String) { titel = t; if (!sucht) kopf.text = t }
 
-    /** Welche Verkehrsmittel erscheinen. Auf der Tafel gilt das für diesen Halt, sonst als Vorgabe für alle ohne eigene Auswahl. */
-    private fun optionenZeigen() {
-        val h = optionenFuer; val s = app.speicher; val aus = s.aus(h).toMutableSet()
-        // Am Halt stehen nur Verkehrsmittel, die dort vorkommen, sofern das bekannt ist
-        val wahl = Mittel.entries.filter { h == null || h.mittel.isEmpty() || it in h.mittel }
-        AlertDialog.Builder(this).setTitle(if (h == null) "Verkehrsmittel, Vorgabe für alle Haltestellen" else "Verkehrsmittel für ${h.name}")
-            .setMultiChoiceItems(wahl.map { it.text }.toTypedArray(), wahl.map { it !in aus }.toBooleanArray()) { _, i, an -> if (an) aus -= wahl[i] else aus += wahl[i] }
-            .setPositiveButton("Übernehmen") { _, _ ->
-                if (aus.containsAll(wahl)) sagen("Mindestens ein Verkehrsmittel muss gewählt sein.") else { s.aus(h, aus); optionenGeaendert() }
+    /** Am Halt stehen nur Verkehrsmittel, die dort vorkommen, sofern das bekannt ist. */
+    private fun waehlbar(h: Halt?) = Mittel.entries.filter { h == null || h.mittel.isEmpty() || it in h.mittel }
+    protected fun optionenBeschriften() {
+        val h = optionenFuer; val wahl = waehlbar(h); val aus = app.speicher.aus(h); val an = wahl.count { it !in aus }
+        optionen.contentDescription = "Verkehrsmittel für " + (if (h == null) "alle Haltestellen" else "diese Haltestelle") + if (an == wahl.size) ", alle an" else ", $an von ${wahl.size} an"
+    }
+    override fun onStart() { super.onStart(); optionenBeschriften() }
+
+    /** Welche Verkehrsmittel erscheinen: ein Schalter je Verkehrsmittel, einer bleibt immer an. Mit Halt gilt das nur dort, sonst als Vorgabe für alle Haltestellen ohne eigene Auswahl. */
+    protected fun optionenZeigen(h: Halt? = optionenFuer) {
+        val s = app.speicher; val wahl = waehlbar(h); val vorher = s.aus(h); val aus = vorher.intersect(wahl.toSet()).toMutableSet(); if (aus.size == wahl.size) aus.clear()
+        val anfang = aus.toSet(); val l = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(4)) }
+        val schalter = wahl.map { m -> SwitchCompat(this).apply {
+            text = m.text; textSize = 19f; setTextColor(getColor(R.color.schrift)); minHeight = dp(60); setPadding(dp(12), dp(6), dp(12), dp(6)); setBackgroundResource(R.drawable.karte); switchPadding = dp(12)
+            trackDrawable = getDrawable(R.drawable.schalter_bahn); thumbDrawable = getDrawable(R.drawable.schalter_knopf); trackTintList = null; thumbTintList = null; isChecked = m !in aus
+            l.addView(this, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) })
+        } }
+        schalter.forEachIndexed { i, k ->
+            k.setOnCheckedChangeListener { _, an ->
+                if (an) aus -= wahl[i]
+                else if (aus.size + 1 < wahl.size) aus += wahl[i]
+                else { k.isChecked = true; @Suppress("DEPRECATION") k.announceForAccessibility("Mindestens ein Verkehrsmittel bleibt an.") }
             }
-            .setNegativeButton("Abbrechen", null)
-            .setNeutralButton("Überall zurücksetzen") { _, _ -> s.auswahlZuruecksetzen(); sagen("Alle Verkehrsmittel sind wieder an, an jeder Haltestelle."); optionenGeaendert() }.show()
+            k.setOnLongClickListener { k.isChecked = true; schalter.forEach { if (it !== k) it.isChecked = false }; @Suppress("DEPRECATION") k.announceForAccessibility("Nur ${k.text}"); true }
+            ViewCompat.replaceAccessibilityAction(k, AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_LONG_CLICK, "nur dieses Verkehrsmittel zu wählen", null)
+        }
+        AlertDialog.Builder(this).setTitle(if (h == null) "Verkehrsmittel für alle Haltestellen" else "Verkehrsmittel für ${h.name}")
+            .setView(ScrollView(this).apply { addView(l) }).setPositiveButton("Fertig", null).setNeutralButton("Alle einschalten") { _, _ -> aus.clear() }
+            .setOnDismissListener { if (aus != anfang) { s.aus(h, aus + (vorher - wahl.toSet())); if (!isDestroyed) { optionenBeschriften(); optionenGeaendert() } } }.show()
     }
 
     protected fun kopieren() {
@@ -346,8 +365,9 @@ class MainActivity : Grundseite() {
         titel("Suchgebiet")
         wahl(listOf("de" to "Nur Deutschland", "nachbarn" to "Deutschland und Nachbarländer", "alle" to "Alle verfügbaren Länder"), app.speicher.gebiet) { app.speicher.gebiet = it }
         titel("Verkehrsmittel")
-        l.addView(text("Die Schaltfläche neben dem Suchfeld wählt aus, was die Tafel zeigt. An einer Haltestelle gilt die Auswahl nur dort."), abstand())
-        l.addView(knopf("Auswahl überall zurücksetzen", R.drawable.s_neu) { app.speicher.auswahlZuruecksetzen(); sagen("Alle Verkehrsmittel sind wieder an, an jeder Haltestelle.") }, abstand())
+        l.addView(text("Hier gilt die Auswahl für alle Haltestellen. An einer Haltestelle wählt die Schaltfläche neben dem Suchfeld nur für diesen Halt, und die App merkt sich das."), abstand())
+        l.addView(knopf("Für alle Haltestellen wählen", R.drawable.s_optionen) { optionenZeigen(null) }, abstand())
+        l.addView(knopf("Auswahl überall zurücksetzen", R.drawable.s_neu) { app.speicher.auswahlZuruecksetzen(); optionenBeschriften(); sagen("Alle Verkehrsmittel sind wieder an, an jeder Haltestelle.") }, abstand())
         titel("Datenquelle")
         l.addView(text("Fahrpläne und Echtzeitdaten kommen von Transitous, einem freien Gemeinschaftsprojekt. Es bündelt die offenen Daten der Verkehrsunternehmen. Haltestellen teilweise von OpenStreetMap und Mitwirkenden. Nicht jeder Betreiber liefert Gleise und Verspätungen. Alle Angaben ohne Gewähr."), abstand())
         l.addView(knopf("Quellen und Lizenzen der Daten", R.drawable.s_web) { oeffnen("https://transitous.org/sources/") }, abstand())
