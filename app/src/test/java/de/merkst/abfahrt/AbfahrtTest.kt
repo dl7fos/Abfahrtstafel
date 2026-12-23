@@ -139,6 +139,19 @@ class AbfahrtTest {
         knopf(a, "Kopieren").performClick(); val t = c.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString(); assertTrue(t, t.startsWith("Haltestellen in der Nähe\n\nFronhausen Bahnhof Westseite\n")); assertEquals("Alle zehn, nicht nur die sichtbaren", 11, t.split("\n\n").size)
         karten(a)[0].performClick(); assertEquals(TafelActivity::class.java.name, shadowOf(a).nextStartedActivity.component!!.className)
         knopf(a, "Favoriten").performClick(); shadowOf(Looper.getMainLooper()).idle(); legen(a); assertEquals(1, karten(a).size); bild(a, "favoriten$n")
+        // Umsortieren über Halten und über die Aktionen von TalkBack
+        val b1 = marburg.copy(id = "de:06534:1", name = "Bei Stein"); val b2 = marburg.copy(id = "de:06534:2", name = "Chausseehaus"); c.app.speicher.favoritUmschalten(b1); c.app.speicher.favoritUmschalten(b2)
+        knopf(a, "Umgebung").performClick(); knopf(a, "Favoriten").performClick(); shadowOf(Looper.getMainLooper()).idle(); legen(a);
+        val namen = { c.app.speicher.favoriten().map { it.name.substringBefore(" ") } }
+        assertEquals(listOf("Marburg", "Bei", "Chausseehaus"), namen())
+        fun aktion(k: View, t: String) { val i = k.createAccessibilityNodeInfo(); k.performAccessibilityAction(i.actionList.first { it.label == t }.id, null); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(400)); legen(a) }
+        aktion(karten(a).first { it.contentDescription.startsWith("Chausseehaus") }, "An die erste Stelle"); assertEquals(listOf("Chausseehaus", "Marburg", "Bei"), namen())
+        aktion(karten(a).first { it.contentDescription.startsWith("Bei") }, "Nach oben"); assertEquals(listOf("Chausseehaus", "Bei", "Marburg"), namen())
+        aktion(karten(a).first { it.contentDescription.startsWith("Chausseehaus") }, "Nach oben"); assertEquals("Oben ist Schluss", listOf("Chausseehaus", "Bei", "Marburg"), namen())
+        karten(a).first { it.contentDescription.startsWith("Chausseehaus") }.performLongClick(); val d = ShadowAlertDialog.getLatestAlertDialog(); shadowOf(d).clickOnItem(3); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(400)); legen(a); assertEquals(listOf("Bei", "Marburg", "Chausseehaus"), namen())
+        warten { legen(a); karten(a).sortedBy { it.top }.map { it.contentDescription.toString().substringBefore(" ").substringBefore(".").substringBefore(",") } == namen() }
+        assertEquals("Anzeige folgt", listOf("Bei", "Marburg", "Chausseehaus"), karten(a).sortedBy { it.top }.map { it.contentDescription.toString().substringBefore(" ").substringBefore(".").substringBefore(",") })
+        c.app.speicher.favoritUmschalten(b1); c.app.speicher.favoritUmschalten(b2)
         knopf(a, "Einstellungen").performClick(); bild(a, "einstellungen$n")
         knopf(a, "Für alle Haltestellen wählen").performClick(); ShadowAlertDialog.getLatestAlertDialog().let { d -> alle(d.window!!.decorView).filterIsInstance<androidx.appcompat.widget.SwitchCompat>().first { it.text == "Fernbus" }.performClick(); d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick() }; shadowOf(Looper.getMainLooper()).idle()
         assertEquals("Global gilt überall ohne eigene Auswahl", setOf(Mittel.FERNBUS), c.app.speicher.aus(marburg)); knopf(a, "Verkehrsmittel für alle Haltestellen, 9 von 10 an")

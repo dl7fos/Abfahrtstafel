@@ -10,7 +10,7 @@ Abfahrten: Uhrzeit, Gleis, Linie und Ziel in zwei Zeilen, dazu Verspätungen, Au
 
 Fahrt: Tippen Sie eine Linie an und sehen Sie alle Halte. Jeder Halt führt zu seinen eigenen Abfahrten.
 
-Favoriten und Suche: Merken Sie sich wichtige Haltestellen oder suchen Sie nach Namen, auch in den Nachbarländern.
+Favoriten und Suche: Merken Sie sich wichtige Haltestellen, sortieren Sie sie nach Wunsch oder suchen Sie nach Namen, auch in den Nachbarländern.
 
 Verkehrsmittel: Wählen Sie für jede Haltestelle oder für alle auf einmal, was Sie sehen möchten, zum Beispiel nur Züge.
 
@@ -22,4 +22,4 @@ Kostenlos, ohne Werbung, ohne Konto. Der Quelltext ist offen.
 
 Die Daten stammen von Transitous, einem freien Gemeinschaftsprojekt mit den offenen Daten der Verkehrsunternehmen, und von OpenStreetMap. Alle Angaben ohne Gewähr. Die App ist unabhängig und gehört zu keinem Verkehrsunternehmen.
 
-Angaben im Formular: Kategorie Karten und Navigation. Kontakt merkst.de@gmail.com, https://merkst.de. Keine Werbung, keine Käufe. Datensicherheit: ungefährer Standort geht verschlüsselt an Transitous, nur für die Funktion der App. Ab 18 Jahren als Zielgruppe, nicht an Kinder gerichtet.
+Angaben im Formular: Kategorie Karten und Navigation. Kontakt merkst.de@gmail.com, https://merkst.de. Keine Werbung, keine Käufe. Datensicherheit: genauer Standort (auf etwa 100 Meter gerundet) und Suchbegriffe gehen verschlüsselt an Transitous, nur für die Funktion der App. Ab 18 Jahren als Zielgruppe, nicht an Kinder gerichtet.

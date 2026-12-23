@@ -201,6 +201,13 @@ class Speicher(c: Context) {
         p.edit().putString("favoriten", JSONArray((if (drin) l.filter { it.schluessel != h.schluessel } else l + h).map { it.json() }).toString()).apply()
         return !drin
     }
+    /** Schiebt einen Favoriten an den Platz [ziel], gezählt ab 0. Liefert den neuen Platz. */
+    fun favoritSchieben(von: Int, ziel: Int): Int {
+        val l = favoriten().toMutableList(); if (von !in l.indices) return von
+        val z = ziel.coerceIn(l.indices); l.add(z, l.removeAt(von))
+        p.edit().putString("favoriten", JSONArray(l.map { it.json() }).toString()).apply()
+        return z
+    }
 
     /** Abgewählte Verkehrsmittel. Mit [halt] die Auswahl für diesen Halt, sonst oder solange dort nichts gewählt ist, die allgemeine. */
     fun aus(halt: Halt? = null): Set<Mittel> = (halt?.let { p.getStringSet("aus:${it.schluessel}", null) } ?: p.getStringSet("aus", null)).orEmpty().mapNotNull { n -> Mittel.entries.firstOrNull { it.name == n } }.toSet()

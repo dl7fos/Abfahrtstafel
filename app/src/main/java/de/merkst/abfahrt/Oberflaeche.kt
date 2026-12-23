@@ -75,8 +75,11 @@ val Context.app get() = applicationContext as App
 /** Ein Listeneintrag mit zwei Zeilen. [gesprochen] liest TalkBack, [kopie] landet in der Zwischenablage. */
 data class Zeile(val id: String, val oben: String, val unten: String, val gesprochen: String, val farbe: Int = R.color.schrift, val warnung: String = "", val kopie: String = "$oben\n$unten")
 
-/** Zweizeilige Liste. Aktualisierungen ändern nur, was sich geändert hat, damit TalkBack nicht springt. */
-class Liste(private val s: Grundseite, private val was: String, private val tippen: (Int) -> Unit) : ListAdapter<Zeile, Liste.Fach>(object : DiffUtil.ItemCallback<Zeile>() {
+/** Wohin sich ein Favorit verschieben lässt. TalkBack bietet das im Aktionsmenü an, Halten öffnet dieselbe Auswahl. */
+enum class Schub(val text: String) { ERSTER("An die erste Stelle"), HOCH("Nach oben"), RUNTER("Nach unten"), LETZTER("An die letzte Stelle") }
+
+/** Zweizeilige Liste. Aktualisierungen ändern nur, was sich geändert hat, damit TalkBack nicht springt. Mit [schieben] lassen sich die Einträge umsortieren. */
+class Liste(private val s: Grundseite, private val was: String, private val schieben: ((String, Schub) -> Unit)? = null, private val tippen: (Int) -> Unit) : ListAdapter<Zeile, Liste.Fach>(object : DiffUtil.ItemCallback<Zeile>() {
     override fun areItemsTheSame(a: Zeile, b: Zeile) = a.id == b.id
     override fun areContentsTheSame(a: Zeile, b: Zeile) = a == b
     override fun getChangePayload(a: Zeile, b: Zeile) = Unit
@@ -97,6 +100,12 @@ class Liste(private val s: Grundseite, private val was: String, private val tipp
         f.karte.contentDescription = z.gesprochen
         f.karte.setOnClickListener { f.bindingAdapterPosition.let { p -> if (p >= 0) tippen(p) } }
         ViewCompat.replaceAccessibilityAction(f.karte, AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK, was, null)
+        val los = schieben ?: return
+        f.karte.setOnLongClickListener {
+            AlertDialog.Builder(s).setTitle("${z.oben} verschieben").setItems(Schub.entries.map { it.text }.toTypedArray()) { _, i -> los(z.id, Schub.entries[i]) }.setNegativeButton("Abbrechen", null).show(); true
+        }
+        ViewCompat.replaceAccessibilityAction(f.karte, AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_LONG_CLICK, "Verschieben", null)
+        for (w in Schub.entries) ViewCompat.addAccessibilityAction(f.karte, w.text) { _, _ -> los(z.id, w); true }
     }
 }
 
@@ -255,6 +264,7 @@ class MainActivity : Grundseite() {
     private lateinit var favListe: Liste
     private lateinit var favoriten: LinearLayout
     private lateinit var favLeer: TextView
+    private lateinit var favRoller: RecyclerView
     private lateinit var optionen: ScrollView
     private lateinit var leiste: LinearLayout
     private var nah = emptyList<Pair<Halt, Int>>()
@@ -266,12 +276,12 @@ class MainActivity : Grundseite() {
         super.onCreate(b)
         seite("Haltestellen in der Nähe")
         nahListe = Liste(this, "Abfahrten anzeigen") { startActivity(TafelActivity.absicht(this, nah[it].first)) }
-        favListe = Liste(this, "Abfahrten anzeigen") { startActivity(TafelActivity.absicht(this, app.speicher.favoriten()[it])) }
+        favListe = Liste(this, "Abfahrten anzeigen", ::schieben) { startActivity(TafelActivity.absicht(this, app.speicher.favoriten()[it])) }
         hinweis = text("").apply { setPadding(dp(16), dp(6), dp(16), dp(10)) }
         erlauben = knopf("Standort freigeben", R.drawable.s_ort) { freigeben() }.apply { visibility = View.GONE }
         umgebung = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(hinweis); addView(erlauben, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { marginStart = dp(12); marginEnd = dp(12) }); addView(liste(nahListe), LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f)) }
         favLeer = text("Noch keine Favoriten. Öffnen Sie eine Haltestelle und wählen Sie „Als Favorit merken“.").apply { setPadding(dp(16), dp(6), dp(16), dp(10)) }
-        favoriten = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(favLeer); addView(liste(favListe), LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f)) }
+        favoriten = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(favLeer); favRoller = liste(favListe); addView(favRoller, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f)) }
         optionen = einstellungen()
         for (v in listOf(umgebung, favoriten, optionen)) inhalt.addView(v, MATCH_PARENT, MATCH_PARENT)
         leiste = LinearLayout(this).apply {
@@ -326,11 +336,24 @@ class MainActivity : Grundseite() {
         return quellen.firstNotNullOfOrNull { try { lm.getLastKnownLocation(it) } catch (e: SecurityException) { null } }
     }
 
-    private fun favoritenZeigen() {
+    private fun schieben(id: String, w: Schub) {
+        // Nach Kennung, nicht nach Platz: Die Anzeige kann beim schnellen Sortieren kurz hinterherhinken
+        val s = app.speicher; val l = s.favoriten(); val von = l.indexOfFirst { it.id == id }; val h = l.getOrNull(von) ?: return
+        val z = s.favoritSchieben(von, when (w) { Schub.ERSTER -> 0; Schub.HOCH -> von - 1; Schub.RUNTER -> von + 1; Schub.LETZTER -> l.size - 1 })
+        if (z == von) { sagen(if (z == 0) "${h.name} steht schon ganz oben." else "${h.name} steht schon ganz unten."); return }
+        // Bei einem Schritt bleibt der Fokus auf dem Eintrag. Beim Sprung ans Ende bleibt er an der alten Stelle, damit sich lange Listen zügig sortieren lassen
+        val fokus = if (w == Schub.HOCH || w == Schub.RUNTER) z else von
+        favoritenZeigen { favRoller.scrollToPosition(fokus); favRoller.post {
+            favRoller.findViewHolderForAdapterPosition(fokus)?.itemView?.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
+            favRoller.postDelayed({ sagen("${h.name}, jetzt Platz ${z + 1} von ${l.size}.") }, 300)
+        } }
+    }
+    private fun favoritenZeigen(danach: (() -> Unit)? = null) {
         val l = app.speicher.favoriten(); favLeer.visibility = if (l.isEmpty()) View.VISIBLE else View.GONE
-        favListe.submitList(l.map { h -> val n = h.name + if (h.ort.isEmpty()) "" else ", ${h.ort}"; Zeile(h.id, n, Worte.mittel(h), listOf(n, Worte.mittel(h)).filter { it.isNotEmpty() }.joinToString(". ")) })
+        favListe.submitList(l.map { h -> val n = h.name + if (h.ort.isEmpty()) "" else ", ${h.ort}"; Zeile(h.id, n, Worte.mittel(h), listOf(n, Worte.mittel(h)).filter { it.isNotEmpty() }.joinToString(". ")) }) { danach?.invoke() }
     }
     private fun zeigen(n: Int) {
+        if (n == 1) favoritenZeigen()
         aktiv = n; ueberschrift(listOf("Haltestellen in der Nähe", "Favoriten", "Einstellungen")[n])
         listOf(umgebung, favoriten, optionen).forEachIndexed { i, v -> v.visibility = if (i == n) View.VISIBLE else View.GONE }
         reiter.forEachIndexed { i, r -> r.isSelected = i == n }
