@@ -49,6 +49,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -101,11 +102,36 @@ class Liste(private val s: Grundseite, private val was: String, private val schi
         f.karte.setOnClickListener { f.bindingAdapterPosition.let { p -> if (p >= 0) tippen(p) } }
         ViewCompat.replaceAccessibilityAction(f.karte, AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK, was, null)
         val los = schieben ?: return
+        var finger = false
+        @android.annotation.SuppressLint("ClickableViewAccessibility")
+        f.karte.setOnTouchListener { _, t -> finger = t.actionMasked == android.view.MotionEvent.ACTION_DOWN || t.actionMasked == android.view.MotionEvent.ACTION_MOVE; false }
+        // Mit dem Finger wird gezogen. TalkBack und andere Bedienhilfen bekommen das Menü
         f.karte.setOnLongClickListener {
-            AlertDialog.Builder(s).setTitle("${z.oben} verschieben").setItems(Schub.entries.map { it.text }.toTypedArray()) { _, i -> los(z.id, Schub.entries[i]) }.setNegativeButton("Abbrechen", null).show(); true
+            if (finger && !s.getSystemService(android.view.accessibility.AccessibilityManager::class.java).isTouchExplorationEnabled) zieher?.startDrag(f) else menue(z)
+            true
         }
         ViewCompat.replaceAccessibilityAction(f.karte, AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_LONG_CLICK, "Verschieben", null)
         for (w in Schub.entries) ViewCompat.addAccessibilityAction(f.karte, w.text) { _, _ -> los(z.id, w); true }
+    }
+    private var zieher: ItemTouchHelper? = null
+    private fun menue(z: Zeile) = AlertDialog.Builder(s).setTitle("${z.oben} verschieben").setItems(Schub.entries.map { it.text }.toTypedArray()) { _, i -> schieben!!(z.id, Schub.entries[i]) }.setNegativeButton("Abbrechen", null).show()
+
+    /** Halten und Ziehen. Wer nur hält und wieder loslässt, bekommt das Menü. [tauschen] setzt den ersten Eintrag an den Platz des zweiten. */
+    fun ziehbar(r: RecyclerView, tauschen: (String, String) -> Unit) {
+        zieher = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0) {
+            private var bewegt = false; private var gezogen: Zeile? = null
+            override fun isLongPressDragEnabled() = false
+            override fun onMove(r: RecyclerView, von: RecyclerView.ViewHolder, zu: RecyclerView.ViewHolder): Boolean {
+                val a = currentList.getOrNull(von.bindingAdapterPosition) ?: return false; val b = currentList.getOrNull(zu.bindingAdapterPosition) ?: return false
+                bewegt = true; tauschen(a.id, b.id); return true
+            }
+            override fun onSwiped(h: RecyclerView.ViewHolder, richtung: Int) {}
+            override fun onSelectedChanged(h: RecyclerView.ViewHolder?, zustand: Int) {
+                super.onSelectedChanged(h, zustand)
+                if (zustand == ItemTouchHelper.ACTION_STATE_DRAG && h != null) { bewegt = false; gezogen = currentList.getOrNull(h.bindingAdapterPosition); h.itemView.alpha = .75f }
+            }
+            override fun clearView(r: RecyclerView, h: RecyclerView.ViewHolder) { super.clearView(r, h); h.itemView.alpha = 1f; if (!bewegt) gezogen?.let { menue(it) }; gezogen = null }
+        }).also { it.attachToRecyclerView(r) }
     }
 }
 
@@ -281,7 +307,7 @@ class MainActivity : Grundseite() {
         erlauben = knopf("Standort freigeben", R.drawable.s_ort) { freigeben() }.apply { visibility = View.GONE }
         umgebung = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(hinweis); addView(erlauben, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { marginStart = dp(12); marginEnd = dp(12) }); addView(liste(nahListe), LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f)) }
         favLeer = text("Noch keine Favoriten. Öffnen Sie eine Haltestelle und wählen Sie „Als Favorit merken“.").apply { setPadding(dp(16), dp(6), dp(16), dp(10)) }
-        favoriten = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(favLeer); favRoller = liste(favListe); addView(favRoller, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f)) }
+        favoriten = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(favLeer); favRoller = liste(favListe); favListe.ziehbar(favRoller) { a, b -> val l = app.speicher.favoriten(); app.speicher.favoritSchieben(l.indexOfFirst { it.id == a }, l.indexOfFirst { it.id == b }); favoritenZeigen() }; addView(favRoller, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f)) }
         optionen = einstellungen()
         for (v in listOf(umgebung, favoriten, optionen)) inhalt.addView(v, MATCH_PARENT, MATCH_PARENT)
         leiste = LinearLayout(this).apply {

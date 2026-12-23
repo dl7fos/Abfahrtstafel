@@ -5,7 +5,7 @@ val play = (findProperty("play") as String?)?.let { pfad -> Properties().apply {
 android {
     namespace = "de.merkst.abfahrt"
     compileSdk = 36
-    defaultConfig { applicationId = "de.merkst.abfahrt"; minSdk = 29; targetSdk = 36; versionCode = 6; versionName = "0.4" }
+    defaultConfig { applicationId = "de.merkst.abfahrt"; minSdk = 29; targetSdk = 36; versionCode = 7; versionName = "0.4.1" }
     signingConfigs {
         create("test") { storeFile = file("test.keystore"); storePassword = "android"; keyAlias = "test"; keyPassword = "android" }
         if (play != null) create("play") { storeFile = file(play.getProperty("storeFile")); storePassword = play.getProperty("storePassword"); keyAlias = play.getProperty("keyAlias"); keyPassword = play.getProperty("keyPassword") }

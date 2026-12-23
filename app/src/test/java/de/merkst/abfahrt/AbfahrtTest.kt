@@ -151,6 +151,13 @@ class AbfahrtTest {
         karten(a).first { it.contentDescription.startsWith("Chausseehaus") }.performLongClick(); val d = ShadowAlertDialog.getLatestAlertDialog(); shadowOf(d).clickOnItem(3); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(400)); legen(a); assertEquals(listOf("Bei", "Marburg", "Chausseehaus"), namen())
         warten { legen(a); karten(a).sortedBy { it.top }.map { it.contentDescription.toString().substringBefore(" ").substringBefore(".").substringBefore(",") } == namen() }
         assertEquals("Anzeige folgt", listOf("Bei", "Marburg", "Chausseehaus"), karten(a).sortedBy { it.top }.map { it.contentDescription.toString().substringBefore(" ").substringBefore(".").substringBefore(",") })
+        // Halten und ziehen mit dem Finger: der oberste Eintrag wandert nach unten
+        val roller = sichtbar(a).filterIsInstance<RecyclerView>().single(); val erste = karten(a).minBy { it.top }; val hoehe = erste.height.toFloat(); val t0 = android.os.SystemClock.uptimeMillis()
+        fun finger(art: Int, y: Float) { val e = android.view.MotionEvent.obtain(t0, android.os.SystemClock.uptimeMillis(), art, 200f, y, 0); roller.dispatchTouchEvent(e); e.recycle(); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(60)); Thread.sleep(30); shadowOf(Looper.getMainLooper()).idle(); legen(a) }
+        val dialoge = ShadowAlertDialog.getShownDialogs().size
+        finger(android.view.MotionEvent.ACTION_DOWN, erste.top + 20f); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(700))
+        for (n in 1..12) finger(android.view.MotionEvent.ACTION_MOVE, erste.top + 20f + n * hoehe / 8); finger(android.view.MotionEvent.ACTION_UP, erste.top + 20f + 1.5f * hoehe); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(600))
+        assertNotEquals("Ziehen sortiert um", "Bei", namen().first()); assertEquals("Ziehen öffnet kein Menü", dialoge, ShadowAlertDialog.getShownDialogs().size)
         c.app.speicher.favoritUmschalten(b1); c.app.speicher.favoritUmschalten(b2)
         knopf(a, "Einstellungen").performClick(); bild(a, "einstellungen$n")
         knopf(a, "Für alle Haltestellen wählen").performClick(); ShadowAlertDialog.getLatestAlertDialog().let { d -> alle(d.window!!.decorView).filterIsInstance<androidx.appcompat.widget.SwitchCompat>().first { it.text == "Fernbus" }.performClick(); d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick() }; shadowOf(Looper.getMainLooper()).idle()
