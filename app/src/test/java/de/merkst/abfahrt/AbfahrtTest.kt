@@ -1,0 +1,162 @@
+package de.merkst.abfahrt
+
+import android.Manifest
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.location.Location
+import android.location.LocationManager
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.TextView
+import androidx.recyclerview.widget.RecyclerView
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowAlertDialog
+import java.io.File
+import java.net.ServerSocket
+import java.net.URLDecoder
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Collections
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "de-w411dp-h891dp-xhdpi")
+class AbfahrtTest {
+    private val c: Context = ApplicationProvider.getApplicationContext()
+    private fun datei(n: String) = javaClass.classLoader!!.getResource(n)!!.readText()
+    private lateinit var server: ServerSocket
+    private val anfragen = Collections.synchronizedList(ArrayList<String>())
+    private var code = "200 OK"
+    private val marburg get() = Quelle.treffer(JSONArray(datei("suche.json")))[0]
+
+    @Before fun an() {
+        server = ServerSocket(0)
+        Thread {
+            try { while (true) server.accept().use { s ->
+                val r = s.getInputStream().bufferedReader(); val pfad = URLDecoder.decode(r.readLine().orEmpty().split(" ").getOrElse(1) { "" }, "UTF-8"); var z = r.readLine()
+                while (!z.isNullOrEmpty()) { if (z.startsWith("User-Agent")) anfragen += "$pfad | $z"; z = r.readLine() }
+                val alt = "alteKennung" in pfad
+                val b = datei(when { "map/stops" in pfad -> { val h = pfad.substringAfter("max=").substringBefore(",").toDouble() - 50.706; if (h < .01) "stops0.8.json" else if (h < .03) "stops2.5.json" else "stops7.json" }
+                    "geocode" in pfad -> "suche.json"; "trip" in pfad -> "fahrt.json"; else -> "tafel.json" }).toByteArray()
+                s.getOutputStream().apply { write("HTTP/1.1 ${if (alt) "404 Weg" else code}\r\nContent-Length: ${b.size}\r\nConnection: close\r\n\r\n".toByteArray()); write(b); flush() }
+            } } catch (e: java.io.IOException) { }
+        }.start()
+        Quelle.basis = "http://127.0.0.1:${server.localPort}"
+    }
+    @After fun aus() { server.close() }
+
+    // Daten
+    @Test fun umgebungWaechstAufDemLand() = runBlocking {
+        val l = Quelle.umgebung(50.70612, 8.69812)
+        assertEquals(10, l.size); assertEquals("Fronhausen Bahnhof Westseite", l[0].first.name); assertEquals(l.sortedBy { it.second }, l); assertEquals(10, l.map { it.first.name }.toSet().size)
+        assertEquals("Erst eng, dann weiter, und nicht mehr als nötig", 2, anfragen.size)
+        assertTrue("Kennung mit Kontakt", anfragen.all { "Abfahrtstafel/" in it && "merkst.de@gmail.com" in it }); assertFalse("Genauer Standort bleibt hier", anfragen.any { "50.70612" in it || "8.69812" in it })
+        assertTrue(l.first { it.first.name == "Fronhausen Bahnhof" }.first.mittel.containsAll(setOf(Mittel.REGIO)))
+    }
+    @Test fun tafelLesen() {
+        val t = Quelle.tafel(JSONObject(datei("tafel.json"))); assertEquals(30, t.abfahrten.size); assertNotNull(t.weiter)
+        for (a in t.abfahrten) { assertTrue(a.linie.isNotBlank() && a.ziel.isNotBlank()); assertFalse("Zugnummer gekürzt: ${a.linie}", Regex("\\(\\d+\\)$").containsMatchIn(a.linie)); assertFalse(Regex("<|null").containsMatchIn(Worte.gesprochen(a) + Worte.zeile1(a) + Worte.zeile2(a))) }
+        assertEquals(t.abfahrten.sortedBy { it.zeit.ist }.map { it.fahrt }.toSet(), t.abfahrten.map { it.fahrt }.toSet())
+    }
+    @Test fun fahrtLesen() {
+        val f = Quelle.fahrt(JSONObject(datei("fahrt.json"))); assertTrue(f.stationen.size > 5); assertNull(f.stationen.first().an); assertNull(f.stationen.last().ab); assertEquals("RE30", f.linie)
+        assertTrue(f.stationen.any { it.halt.name == "Marburg Hauptbahnhof" })
+    }
+    @Test fun verspaetungGesprochen() {
+        val z = ZoneId.of("Europe/Berlin"); val p = Instant.parse("2026-12-23T09:35:00Z")
+        fun a(min: Long, gleis: String? = "5", plan: String? = "4", weg: Boolean = false, m: Mittel = Mittel.REGIO) = Abfahrt("x", "RE30", "Frankfurt", m, Zeit(p, p.plusSeconds(min * 60), z), gleis, plan, true, weg, emptyList())
+        val heute = LocalDate.of(2026, 12, 23)
+        assertEquals("3 Minuten später, geplant 10:35", Worte.lageLang(a(3).zeit, true, false)); assertEquals("1 Minute später, geplant 10:35", Worte.lageLang(a(1).zeit, true, false)); assertEquals("fällt aus", Worte.lageLang(a(3).zeit, true, true)); assertEquals("pünktlich", Worte.lageLang(a(0).zeit, true, false)); assertEquals("", Worte.lageLang(a(0).zeit, false, false))
+        assertTrue(Worte.zeile1(a(3)), Worte.zeile1(a(3)).endsWith("10:38  +3  Gleis 5 statt 4")); assertTrue("Steig B4" in Worte.zeile1(a(0, "B4", "B4", m = Mittel.BUS)))
+        assertEquals("", Worte.tag(a(0).zeit, heute)); assertEquals("morgen", Worte.tag(a(0).zeit, heute.minusDays(1))); assertEquals("Mittwoch, 23. Dezember", Worte.tag(a(0).zeit, heute.minusDays(4)))
+        assertEquals("80 Meter", Worte.entfernung(83)); assertEquals("1,4 Kilometer", Worte.entfernung(1420))
+    }
+    @Test fun auswahlJeHalt() = runBlocking {
+        val s = c.app.speicher; val m = marburg; val steig = m.copy(id = m.id + ":3:5"); val anders = m.copy(id = "de-DELFI_de:06534:11084")
+        s.aus(null, setOf(Mittel.FERNBUS)); s.aus(m, setOf(Mittel.BUS, Mittel.RUFBUS))
+        assertEquals(setOf(Mittel.BUS, Mittel.RUFBUS), s.aus(steig)); assertEquals(setOf(Mittel.FERNBUS), s.aus(anders))
+        Quelle.abfahrten(m, s.aus(m)); val q = anfragen.last().substringAfter("mode=").substringBefore(" "); assertTrue(q, "REGIONAL_RAIL" in q && "HIGHSPEED_RAIL" in q && "BUS" !in q.split(",") && "ODM" !in q)
+        s.auswahlZuruecksetzen(); assertTrue(s.aus(m).isEmpty() && s.aus().isEmpty()); Quelle.abfahrten(m, s.aus(m)); assertFalse("mode=" in anfragen.last())
+        assertTrue(s.favoritUmschalten(m)); assertTrue(s.istFavorit(steig)); assertEquals(m.copy(land = ""), s.favoriten()[0]); assertFalse(s.favoritUmschalten(steig)); assertTrue(s.favoriten().isEmpty())
+    }
+    @Test fun gemerkterHaltMitAlterKennung() = runBlocking { assertEquals(30, Quelle.abfahrten(marburg.copy(id = "alteKennung"), emptySet()).abfahrten.size) }
+
+    /** Nur von Hand, mit LIVE=1: einmal gegen den echten Dienst. */
+    @Test fun echterDienst() = runBlocking {
+        if (System.getenv("LIVE") == null) return@runBlocking
+        Quelle.basis = "https://api.transitous.org"; val f = File("/tmp/live.txt"); f.writeText("")
+        for ((la, lo) in listOf(50.7061 to 8.6981, 52.5251 to 13.3694, 54.18 to 7.89)) f.appendText(Quelle.umgebung(la, lo).joinToString("\n", postfix = "\n\n") { "${it.first.name}, ${Worte.entfernung(it.second)}, ${Worte.mittel(it.first)}" })
+        for (n in listOf("Frankfurt Hauptbahnhof", "Hannover Kröpcke", "Jena Paradies")) {
+            val h = Quelle.suchen(n, setOf("DE"), 50.7 to 8.7).first(); val t = Quelle.abfahrten(h, emptySet(), n = 8); f.appendText("${h.name}\n" + t.abfahrten.joinToString("\n", postfix = "\n") { Worte.gesprochen(it) })
+            val x = Quelle.fahrt(t.abfahrten[0].fahrt); f.appendText("  ${x.linie}, ${x.betreiber}, ${x.stationen.size} Halte, " + Worte.haltGesprochen(x.stationen.last(), x.mittel, x.echtzeit, false, true) + "\n\n")
+        }
+    }
+
+    // Oberfläche
+    private fun warten(f: () -> Boolean) { val ende = System.currentTimeMillis() + 15000; while (!f() && System.currentTimeMillis() < ende) { Thread.sleep(20); shadowOf(Looper.getMainLooper()).idle() }; assertTrue("Zeit abgelaufen", f()); shadowOf(Looper.getMainLooper()).idle() }
+    private fun alle(v: View): List<View> = listOf(v) + if (v is ViewGroup) (0 until v.childCount).flatMap { alle(v.getChildAt(it)) } else emptyList()
+    private fun sichtbar(a: android.app.Activity) = alle(a.window.decorView).filter { it.isShown }
+    private fun knopf(a: android.app.Activity, t: String) = sichtbar(a).first { it.isClickable && ((it as? TextView)?.text?.toString() == t || it.contentDescription?.toString() == t) }
+    private fun karten(a: android.app.Activity) = sichtbar(a).filterIsInstance<RecyclerView>().flatMap { r -> (0 until r.childCount).map { r.getChildAt(it) } }
+    private fun legen(a: android.app.Activity) { val d = c.resources.displayMetrics; a.window.decorView.apply { measure(View.MeasureSpec.makeMeasureSpec(d.widthPixels, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(d.heightPixels, View.MeasureSpec.EXACTLY)); layout(0, 0, measuredWidth, measuredHeight) } }
+    private fun bild(a: android.app.Activity, n: String) {
+        legen(a); val v = a.window.decorView
+        for (x in sichtbar(a)) if (x.isClickable) {
+            assertTrue("Ziel zu klein: ${(x as? TextView)?.text ?: x.contentDescription} ${x.width}x${x.height}", x.height >= 96 && x.width >= 96)
+            assertTrue("Ohne Namen: $x", !(x as? TextView)?.text.isNullOrEmpty() || !x.contentDescription.isNullOrEmpty() || (x as? EditText)?.hint != null)
+        }
+        for (x in sichtbar(a)) if (x is TextView && x !is EditText && x.layout != null) for (i in 0 until x.layout.lineCount) assertEquals("Abgeschnitten: ${x.text}", 0, x.layout.getEllipsisCount(i))
+        System.getenv("BILDER")?.let { o -> File(o).mkdirs(); val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b)); File(o, "$n.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+    }
+    private fun standort() {
+        shadowOf(c as android.app.Application).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        c.app.ort = Location("test").apply { latitude = 50.70612; longitude = 8.69812 }
+        shadowOf(c.getSystemService(LocationManager::class.java)).apply { for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.FUSED_PROVIDER)) setProviderEnabled(p, false) }
+    }
+    private fun hauptseite(n: String) {
+        standort(); c.app.speicher.favoritUmschalten(marburg)
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get(); warten { legen(a); karten(a).size >= 5 }
+        assertTrue(karten(a)[0].contentDescription.toString(), karten(a)[0].contentDescription.startsWith("Fronhausen Bahnhof Westseite. ")); bild(a, "umgebung$n")
+        knopf(a, "Kopieren").performClick(); val t = c.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString(); assertTrue(t, t.startsWith("Haltestellen in der Nähe\n\nFronhausen Bahnhof Westseite\n")); assertEquals("Alle zehn, nicht nur die sichtbaren", 11, t.split("\n\n").size)
+        karten(a)[0].performClick(); assertEquals(TafelActivity::class.java.name, shadowOf(a).nextStartedActivity.component!!.className)
+        knopf(a, "Favoriten").performClick(); shadowOf(Looper.getMainLooper()).idle(); legen(a); assertEquals(1, karten(a).size); bild(a, "favoriten$n")
+        knopf(a, "Einstellungen").performClick(); bild(a, "einstellungen$n")
+        knopf(a, "Umgebung").performClick(); val f = sichtbar(a).filterIsInstance<EditText>().single(); f.setText("Marburg Haupt")
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(700)); warten { legen(a); karten(a).firstOrNull()?.contentDescription?.startsWith("Marburg Hauptbahnhof") == true }; bild(a, "suche$n")
+        a.onBackPressedDispatcher.onBackPressed(); shadowOf(Looper.getMainLooper()).idle(); assertEquals("", f.text.toString()); assertFalse(a.isFinishing); legen(a); assertTrue(karten(a)[0].contentDescription.startsWith("Fronhausen"))
+        a.finish()
+    }
+    private fun unterseiten(n: String) {
+        val a = Robolectric.buildActivity(TafelActivity::class.java, TafelActivity.absicht(c, marburg)).setup().get(); warten { legen(a); karten(a).size >= 4 }; bild(a, "tafel$n")
+        knopf(a, "Als Favorit merken").performClick(); assertTrue(c.app.speicher.istFavorit(marburg)); knopf(a, "Favorit entfernen").performClick(); assertFalse(c.app.speicher.istFavorit(marburg))
+        knopf(a, "Kopieren").performClick(); val t = c.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString(); assertTrue(t, t.startsWith("Abfahrten Marburg Hauptbahnhof, ")); assertTrue(t.split("\n\n").size >= 31)
+        knopf(a, "Verkehrsmittel auswählen").performClick(); val d = ShadowAlertDialog.getLatestAlertDialog(); val l = d.listView; l.measure(View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1200, View.MeasureSpec.EXACTLY)); l.layout(0, 0, 800, 1200); assertEquals(listOf("Fernzüge", "Regionalzüge", "Bus", "Rufbus und Anruftaxi"), (0 until l.count).map { l.getItemAtPosition(it).toString() }); assertTrue(l.isItemChecked(2))
+        l.performItemClick(l.getChildAt(2), 2, 2); d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick(); shadowOf(Looper.getMainLooper()).idle(); assertEquals(setOf(Mittel.BUS), c.app.speicher.aus(marburg)); warten { anfragen.last().let { "stoptimes" in it && "mode=" in it } }
+        c.app.speicher.auswahlZuruecksetzen(); karten(a)[0].performClick(); val i = shadowOf(a).nextStartedActivity; assertEquals(FahrtActivity::class.java.name, i.component!!.className); a.finish()
+        val f = Robolectric.buildActivity(FahrtActivity::class.java, i).setup().get(); warten { legen(f); karten(f).size >= 4 }; legen(f); assertTrue("Springt zum eigenen Halt", karten(f).any { "Ihr Halt" in it.contentDescription }); bild(f, "fahrt$n")
+        karten(f)[0].performClick(); assertEquals(TafelActivity::class.java.name, shadowOf(f).nextStartedActivity.component!!.className); f.finish()
+    }
+    @Test fun hell() { hauptseite("_hell"); c.app.speicher.favoritUmschalten(marburg); unterseiten("_hell") }
+    @Test fun dunkel() { RuntimeEnvironment.setQualifiers("+night"); c.app.speicher.ansicht = "dunkel"; c.app.ansichtAnwenden(); hauptseite("_dunkel"); c.app.speicher.favoritUmschalten(marburg); unterseiten("_dunkel") }
+    @Test fun ohneStandort() { val a = Robolectric.buildActivity(MainActivity::class.java).setup().get(); assertNotNull(shadowOf(a).nextStartedActivity); a.finish(); val b = Robolectric.buildActivity(MainActivity::class.java).setup().get(); assertTrue(anfragen.isEmpty()); b.finish() }
+    @Test fun ohneNetz() { code = "500 Kaputt"; val a = Robolectric.buildActivity(TafelActivity::class.java, TafelActivity.absicht(c, marburg)).setup().get(); warten { sichtbar(a).any { (it as? TextView)?.text == "Keine Verbindung zum Fahrplandienst." } }; a.finish() }
+}

@@ -1,0 +1,20 @@
+<resources>
+    <!-- Ohne ActionBar: Deren Titel las TalkBack sonst erst nach den letzten Schaltflächen -->
+    <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:fontFamily">@font/source</item>
+        <item name="fontFamily">@font/source</item>
+        <item name="colorPrimary">@color/knopf</item>
+        <item name="colorPrimaryDark">@color/grund</item>
+        <item name="colorAccent">@color/akzent</item>
+        <item name="android:colorAccent">@color/akzent</item>
+        <item name="android:windowBackground">@color/grund</item>
+        <item name="android:colorBackground">@color/grund</item>
+        <item name="colorBackgroundFloating">@color/flaeche</item>
+        <item name="android:textColorPrimary">@color/schrift</item>
+        <item name="android:textColorSecondary">@color/schrift_leise</item>
+        <item name="android:statusBarColor">@color/grund</item>
+        <item name="android:navigationBarColor">@color/grund</item>
+        <item name="android:windowLightStatusBar">@bool/hell</item>
+        <item name="android:windowLightNavigationBar">@bool/hell</item>
+    </style>
+</resources>

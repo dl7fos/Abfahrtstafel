@@ -1,0 +1,14 @@
+<resources>
+    <!-- Farben von merkst.de -->
+    <color name="grund">#FFFFFF</color>
+    <color name="flaeche">#F2F5FA</color>
+    <color name="linie">#DCE2EC</color>
+    <color name="schrift">#1A2233</color>
+    <color name="schrift_leise">#4F596B</color>
+    <color name="knopf">#2563EB</color>
+    <color name="knopf_text">#FFFFFF</color>
+    <color name="fokus">#0B2257</color>
+    <color name="akzent">#1D4ED8</color>
+    <color name="spaet">#B3261E</color>
+    <color name="puenktlich">#0B6B2E</color>
+</resources>

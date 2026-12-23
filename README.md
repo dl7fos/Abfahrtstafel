@@ -1,0 +1,13 @@
+# Abfahrtstafel
+
+Android-App von merkst.de: Abfahrten in der Nähe, für blinde, sehbehinderte und sehende Menschen. Kostenlos, ohne Werbung, ohne Konto.
+
+- Umgebung: die zehn nächsten Haltestellen, Favoriten, Suche
+- Tafel: Uhrzeit, Gleis, Ziel, Verspätung, Ausfall, Störungsmeldungen; frischt sich jede Minute auf
+- Fahrt: alle Halte, jeder führt zu seiner eigenen Tafel
+- Verkehrsmittel je Haltestelle an- und abwählbar, überall zurücksetzbar
+- Kopieren legt die ganze Liste in die Zwischenablage
+
+Daten: [Transitous](https://transitous.org/sources/), dazu OpenStreetMap und Mitwirkende. Transitous verlangt quelloffene, nicht kommerzielle Nutzung, eine Kennung mit Kontakt und sparsame Abfragen (https://transitous.org/api/).
+
+Bauen: Android SDK 36, `gradle :app:assembleRelease`. Tests: `gradle :app:testDebugUnitTest`, mit `BILDER=/ordner` entstehen Bildschirmfotos, mit `LIVE=1` läuft ein Test gegen den echten Dienst. Der Testschlüssel `app/test.keystore` liegt nicht im Archiv.
