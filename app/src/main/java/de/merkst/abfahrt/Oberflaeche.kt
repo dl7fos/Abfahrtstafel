@@ -355,6 +355,7 @@ class MainActivity : Grundseite() {
         l.addView(knopf("OpenStreetMap, Urheberrecht", R.drawable.s_web) { oeffnen("https://www.openstreetmap.org/copyright") }, abstand())
         titel("Mehr")
         l.addView(knopf("merkst.de im Browser öffnen", R.drawable.s_web) { oeffnen("https://merkst.de") }, abstand())
+        l.addView(knopf("Quelltext der App bei GitHub", R.drawable.s_web) { oeffnen("https://github.com/dl7fos/Abfahrtstafel") }, abstand())
         l.addView(knopf("Über diese App", R.drawable.s_info) { AlertDialog.Builder(context).setTitle("Abfahrtstafel ${BuildConfig.VERSION_NAME}").setMessage(UEBER).setPositiveButton("OK", null).show() }, abstand())
     }
 }

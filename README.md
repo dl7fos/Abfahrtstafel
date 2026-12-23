@@ -11,3 +11,7 @@ Android-App von merkst.de: Abfahrten in der Nähe, für blinde, sehbehinderte un
 Daten: [Transitous](https://transitous.org/sources/), dazu OpenStreetMap und Mitwirkende. Transitous verlangt quelloffene, nicht kommerzielle Nutzung, eine Kennung mit Kontakt und sparsame Abfragen (https://transitous.org/api/).
 
 Bauen: Android SDK 36, `gradle :app:assembleRelease`. Tests: `gradle :app:testDebugUnitTest`, mit `BILDER=/ordner` entstehen Bildschirmfotos, mit `LIVE=1` läuft ein Test gegen den echten Dienst. Der Testschlüssel `app/test.keystore` liegt nicht im Archiv.
+
+## Lizenz
+
+Quelltext siehe [LICENSE](LICENSE). Das Logo von merkst.de gehört Stephan Merk. Schrift Source Sans 3 von Adobe, SIL Open Font License 1.1. Material Icons von Google, Apache-Lizenz 2.0.
