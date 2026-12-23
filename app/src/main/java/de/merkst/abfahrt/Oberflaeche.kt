@@ -354,6 +354,13 @@ class MainActivity : Grundseite() {
         unten.addView(l)
     }
 
+    private fun zuruecksetzen() {
+        val n = app.speicher.eigeneAuswahlen; val b = AlertDialog.Builder(this).setTitle("Verkehrsmittel zurücksetzen")
+        if (n == 0) b.setMessage("Keine Haltestelle hat eine eigene Auswahl. Überall gilt schon die globale Auswahl.").setPositiveButton("OK", null).show()
+        else b.setMessage((if (n == 1) "Eine Haltestelle hat" else "$n Haltestellen haben") + " eine eigene Auswahl. Löschen, damit überall die globale Auswahl gilt?")
+            .setPositiveButton("Zurücksetzen") { _, _ -> app.speicher.auswahlZuruecksetzen(); sagen("Zurückgesetzt. Überall gilt die globale Auswahl.") }.setNegativeButton("Abbrechen", null).show()
+    }
+
     private fun einstellungen() = ScrollView(this).apply {
         val l = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, dp(16), dp(16)) }; addView(l)
         fun titel(t: String) = l.addView(text(t, 21f, true).apply { ViewCompat.setAccessibilityHeading(this, true) }, abstand(6))
@@ -365,9 +372,10 @@ class MainActivity : Grundseite() {
         titel("Suchgebiet")
         wahl(listOf("de" to "Nur Deutschland", "nachbarn" to "Deutschland und Nachbarländer", "alle" to "Alle verfügbaren Länder"), app.speicher.gebiet) { app.speicher.gebiet = it }
         titel("Verkehrsmittel")
-        l.addView(text("Hier gilt die Auswahl für alle Haltestellen. An einer Haltestelle wählt die Schaltfläche neben dem Suchfeld nur für diesen Halt, und die App merkt sich das."), abstand())
+        l.addView(text("Hier wählen Sie global für alle Haltestellen, welche Verkehrsmittel angezeigt oder ausgeblendet werden. Alternativ können Sie das für jeden Halt individuell festlegen, mit der Schaltfläche neben dem Suchfeld."), abstand())
         l.addView(knopf("Für alle Haltestellen wählen", R.drawable.s_optionen) { optionenZeigen(null) }, abstand())
-        l.addView(knopf("Auswahl überall zurücksetzen", R.drawable.s_neu) { app.speicher.auswahlZuruecksetzen(); optionenBeschriften(); sagen("Alle Verkehrsmittel sind wieder an, an jeder Haltestelle.") }, abstand())
+        l.addView(text("„Zurücksetzen“ löscht nur die individuellen Einstellungen der einzelnen Haltestellen. Danach gilt für jeden Halt wieder die globale Auswahl. Ihre Favoriten bleiben erhalten."), abstand())
+        l.addView(knopf("Zurücksetzen", R.drawable.s_neu) { zuruecksetzen() }, abstand())
         titel("Datenquelle")
         l.addView(text("Fahrpläne und Echtzeitdaten kommen von Transitous, einem freien Gemeinschaftsprojekt. Es bündelt die offenen Daten der Verkehrsunternehmen. Haltestellen teilweise von OpenStreetMap und Mitwirkenden. Nicht jeder Betreiber liefert Gleise und Verspätungen. Alle Angaben ohne Gewähr."), abstand())
         l.addView(knopf("Quellen und Lizenzen der Daten", R.drawable.s_web) { oeffnen("https://transitous.org/sources/") }, abstand())

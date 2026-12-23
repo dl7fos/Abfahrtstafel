@@ -95,7 +95,7 @@ class AbfahrtTest {
         s.aus(null, setOf(Mittel.FERNBUS)); s.aus(m, setOf(Mittel.BUS, Mittel.RUFBUS))
         assertEquals(setOf(Mittel.BUS, Mittel.RUFBUS), s.aus(steig)); assertEquals(setOf(Mittel.FERNBUS), s.aus(anders))
         Quelle.abfahrten(m, s.aus(m)); val q = anfragen.last().substringAfter("mode=").substringBefore(" "); assertTrue(q, "REGIONAL_RAIL" in q && "HIGHSPEED_RAIL" in q && "BUS" !in q.split(",") && "ODM" !in q)
-        s.auswahlZuruecksetzen(); assertTrue(s.aus(m).isEmpty() && s.aus().isEmpty()); Quelle.abfahrten(m, s.aus(m)); assertFalse("mode=" in anfragen.last())
+        val global = s.aus(); s.auswahlZuruecksetzen(); assertEquals("Globale Auswahl bleibt", global, s.aus()); assertEquals("und gilt wieder am Halt", global, s.aus(m)); s.aus(null, emptySet()); Quelle.abfahrten(m, s.aus(m)); assertFalse("mode=" in anfragen.last())
         assertTrue(s.favoritUmschalten(m)); assertTrue(s.istFavorit(steig)); assertEquals(m.copy(land = ""), s.favoriten()[0]); assertFalse(s.favoritUmschalten(steig)); assertTrue(s.favoriten().isEmpty())
     }
     @Test fun gemerkterHaltMitAlterKennung() = runBlocking { assertEquals(30, Quelle.abfahrten(marburg.copy(id = "alteKennung"), emptySet()).abfahrten.size) }
@@ -141,7 +141,11 @@ class AbfahrtTest {
         knopf(a, "Favoriten").performClick(); shadowOf(Looper.getMainLooper()).idle(); legen(a); assertEquals(1, karten(a).size); bild(a, "favoriten$n")
         knopf(a, "Einstellungen").performClick(); bild(a, "einstellungen$n")
         knopf(a, "Für alle Haltestellen wählen").performClick(); ShadowAlertDialog.getLatestAlertDialog().let { d -> alle(d.window!!.decorView).filterIsInstance<androidx.appcompat.widget.SwitchCompat>().first { it.text == "Fernbus" }.performClick(); d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick() }; shadowOf(Looper.getMainLooper()).idle()
-        assertEquals("Global gilt überall ohne eigene Auswahl", setOf(Mittel.FERNBUS), c.app.speicher.aus(marburg)); knopf(a, "Verkehrsmittel für alle Haltestellen, 9 von 10 an"); c.app.speicher.auswahlZuruecksetzen()
+        assertEquals("Global gilt überall ohne eigene Auswahl", setOf(Mittel.FERNBUS), c.app.speicher.aus(marburg)); knopf(a, "Verkehrsmittel für alle Haltestellen, 9 von 10 an")
+        fun frage() = shadowOf(ShadowAlertDialog.getLatestAlertDialog()).message.toString()
+        knopf(a, "Zurücksetzen").performClick(); assertTrue(frage(), frage().startsWith("Keine Haltestelle"))
+        c.app.speicher.aus(marburg, setOf(Mittel.BUS)); knopf(a, "Zurücksetzen").performClick(); assertTrue(frage(), frage().startsWith("Eine Haltestelle hat")); ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick(); shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("Halt folgt wieder der globalen Auswahl", setOf(Mittel.FERNBUS), c.app.speicher.aus(marburg)); assertTrue("Favorit bleibt", c.app.speicher.istFavorit(marburg)); c.app.speicher.aus(null, emptySet())
         knopf(a, "Umgebung").performClick(); val f = sichtbar(a).filterIsInstance<EditText>().single(); f.setText("Marburg Haupt")
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(700)); warten { legen(a); karten(a).firstOrNull()?.contentDescription?.startsWith("Marburg Hauptbahnhof") == true }; bild(a, "suche$n")
         a.onBackPressedDispatcher.onBackPressed(); shadowOf(Looper.getMainLooper()).idle(); assertEquals("", f.text.toString()); assertFalse(a.isFinishing); legen(a); assertTrue(karten(a)[0].contentDescription.startsWith("Fronhausen"))

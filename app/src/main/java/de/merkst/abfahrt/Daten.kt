@@ -205,5 +205,8 @@ class Speicher(c: Context) {
     /** Abgewählte Verkehrsmittel. Mit [halt] die Auswahl für diesen Halt, sonst oder solange dort nichts gewählt ist, die allgemeine. */
     fun aus(halt: Halt? = null): Set<Mittel> = (halt?.let { p.getStringSet("aus:${it.schluessel}", null) } ?: p.getStringSet("aus", null)).orEmpty().mapNotNull { n -> Mittel.entries.firstOrNull { it.name == n } }.toSet()
     fun aus(halt: Halt?, v: Set<Mittel>) = p.edit().putStringSet(if (halt == null) "aus" else "aus:${halt.schluessel}", v.map { it.name }.toSet()).apply()
-    fun auswahlZuruecksetzen() = p.edit().apply { p.all.keys.filter { it == "aus" || it.startsWith("aus:") }.forEach { remove(it) } }.apply()
+    /** Zahl der Haltestellen mit eigener Auswahl. */
+    val eigeneAuswahlen get() = p.all.keys.count { it.startsWith("aus:") }
+    /** Löscht nur die Auswahl einzelner Haltestellen. Die globale Auswahl und die Favoriten bleiben. */
+    fun auswahlZuruecksetzen() = p.edit().apply { p.all.keys.filter { it.startsWith("aus:") }.forEach { remove(it) } }.apply()
 }
