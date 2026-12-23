@@ -179,7 +179,7 @@ class AbfahrtTest {
         s.forEach { it.performClick() }; assertEquals("Eins bleibt an", 1, s.count { it.isChecked }); s[1].performLongClick(); assertEquals(listOf("Regionalzüge"), s.filter { it.isChecked }.map { it.text.toString() }); s.forEach { if (!it.isChecked) it.performClick() }
         s[2].performClick(); d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick(); shadowOf(Looper.getMainLooper()).idle(); assertEquals(setOf(Mittel.BUS), c.app.speicher.aus(marburg)); assertEquals("Gilt nur hier", emptySet<Mittel>(), c.app.speicher.aus()); knopf(a, "Verkehrsmittel für diese Haltestelle, 3 von 4 an"); warten { anfragen.last().let { "stoptimes" in it && "mode=" in it } }
         c.app.speicher.auswahlZuruecksetzen(); karten(a)[0].performClick(); val i = shadowOf(a).nextStartedActivity; assertEquals(FahrtActivity::class.java.name, i.component!!.className); a.finish()
-        val f = Robolectric.buildActivity(FahrtActivity::class.java, i).setup().get(); warten { legen(f); karten(f).size >= 4 }; legen(f); assertTrue("Springt zum eigenen Halt", karten(f).any { "Ihr Halt" in it.contentDescription }); bild(f, "fahrt$n")
+        val f = Robolectric.buildActivity(FahrtActivity::class.java, i).setup().get(); warten { legen(f); karten(f).size >= 4 }; legen(f); assertTrue("Springt zum eigenen Halt", karten(f).any { "Gewählter Halt" in it.contentDescription }); bild(f, "fahrt$n")
         karten(f)[0].performClick(); assertEquals(TafelActivity::class.java.name, shadowOf(f).nextStartedActivity.component!!.className); f.finish()
     }
     @Test fun hell() { hauptseite("_hell"); c.app.speicher.favoritUmschalten(marburg); unterseiten("_hell") }

@@ -306,7 +306,7 @@ class MainActivity : Grundseite() {
         hinweis = text("").apply { setPadding(dp(16), dp(6), dp(16), dp(10)) }
         erlauben = knopf("Standort freigeben", R.drawable.s_ort) { freigeben() }.apply { visibility = View.GONE }
         umgebung = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(hinweis); addView(erlauben, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { marginStart = dp(12); marginEnd = dp(12) }); addView(liste(nahListe), LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f)) }
-        favLeer = text("Noch keine Favoriten. Öffnen Sie eine Haltestelle und wählen Sie „Als Favorit merken“.").apply { setPadding(dp(16), dp(6), dp(16), dp(10)) }
+        favLeer = text("Noch keine Favoriten. In einer geöffneten Haltestelle gibt es „Als Favorit merken“.").apply { setPadding(dp(16), dp(6), dp(16), dp(10)) }
         favoriten = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(favLeer); favRoller = liste(favListe); favListe.ziehbar(favRoller) { a, b -> val l = app.speicher.favoriten(); app.speicher.favoritSchieben(l.indexOfFirst { it.id == a }, l.indexOfFirst { it.id == b }); favoritenZeigen() }; addView(favRoller, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f)) }
         optionen = einstellungen()
         for (v in listOf(umgebung, favoriten, optionen)) inhalt.addView(v, MATCH_PARENT, MATCH_PARENT)
@@ -335,7 +335,7 @@ class MainActivity : Grundseite() {
         job = lifecycleScope.launch {
             if (nah.isEmpty()) melden("Standort wird ermittelt")
             val o = standort() ?: app.ort
-            if (o == null) { melden("Der Standort ist gerade nicht verfügbar. Prüfen Sie, ob der Standort in Android eingeschaltet ist.", ansagen); return@launch }
+            if (o == null) { melden("Der Standort ist gerade nicht verfügbar. Bitte prüfen, ob der Standort in Android eingeschaltet ist.", ansagen); return@launch }
             app.ort = o
             if (nah.isEmpty()) melden("Haltestellen werden geladen")
             try {
@@ -421,9 +421,9 @@ class MainActivity : Grundseite() {
         titel("Suchgebiet")
         wahl(listOf("de" to "Nur Deutschland", "nachbarn" to "Deutschland und Nachbarländer", "alle" to "Alle verfügbaren Länder"), app.speicher.gebiet) { app.speicher.gebiet = it }
         titel("Verkehrsmittel")
-        l.addView(text("Hier wählen Sie global für alle Haltestellen, welche Verkehrsmittel angezeigt oder ausgeblendet werden. Alternativ können Sie das für jeden Halt individuell festlegen, mit der Schaltfläche neben dem Suchfeld."), abstand())
+        l.addView(text("Hier lässt sich global für alle Haltestellen wählen, welche Verkehrsmittel angezeigt oder ausgeblendet werden. Alternativ geht das für jeden Halt individuell, mit der Schaltfläche neben dem Suchfeld."), abstand())
         l.addView(knopf("Für alle Haltestellen wählen", R.drawable.s_optionen) { optionenZeigen(null) }, abstand())
-        l.addView(text("„Zurücksetzen“ löscht nur die individuellen Einstellungen der einzelnen Haltestellen. Danach gilt für jeden Halt wieder die globale Auswahl. Ihre Favoriten bleiben erhalten."), abstand())
+        l.addView(text("„Zurücksetzen“ löscht nur die individuellen Einstellungen der einzelnen Haltestellen. Danach gilt für jeden Halt wieder die globale Auswahl. Die Favoriten bleiben erhalten."), abstand())
         l.addView(knopf("Zurücksetzen", R.drawable.s_neu) { zuruecksetzen() }, abstand())
         titel("Datenquelle")
         l.addView(text("Fahrpläne und Echtzeitdaten kommen von Transitous, einem freien Gemeinschaftsprojekt. Es bündelt die offenen Daten der Verkehrsunternehmen. Haltestellen teilweise von OpenStreetMap und Mitwirkenden. Nicht jeder Betreiber liefert Gleise und Verspätungen. Alle Angaben ohne Gewähr."), abstand())
@@ -524,7 +524,7 @@ class FahrtActivity : Grundseite() {
                 val hier = f.stationen.indexOfFirst { it.halt.name == intent.getStringExtra("hier") }
                 liste.submitList(f.stationen.mapIndexed { i, s ->
                     val z = s.ab ?: s.an; val g = Worte.haltGesprochen(s, f.mittel, f.echtzeit, i == 0, i == f.stationen.lastIndex)
-                    Zeile("$i", s.halt.name, Worte.halt1(s, f.mittel, f.echtzeit) + if (i == hier) "  Ihr Halt" else "", g + if (i == hier) ", Ihr Halt" else "", if (s.ausfall || (z != null && z.spaet > 0)) R.color.spaet else R.color.schrift, kopie = Worte.halt1(s, f.mittel, f.echtzeit) + "\n" + s.halt.name)
+                    Zeile("$i", s.halt.name, Worte.halt1(s, f.mittel, f.echtzeit) + if (i == hier) "  Gewählter Halt" else "", g + if (i == hier) ", Gewählter Halt" else "", if (s.ausfall || (z != null && z.spaet > 0)) R.color.spaet else R.color.schrift, kopie = Worte.halt1(s, f.mittel, f.echtzeit) + "\n" + s.halt.name)
                 }) { if (erstes && hier > 1) roller.scrollToPosition(hier) }
                 if (ansagen) sagen("Aktualisiert.")
             } catch (e: IOException) { if (fahrt == null) leer.text = "Diese Fahrt lässt sich gerade nicht laden."; if (ansagen) sagen("Keine Verbindung zum Fahrplandienst.") }
@@ -537,5 +537,5 @@ class FahrtActivity : Grundseite() {
 }
 
 private const val UEBER = "Abfahrten in der Nähe, für blinde, sehbehinderte und sehende Menschen. Von merkst.de, Stephan Merk. Kostenlos und ohne Werbung.\n\n" +
-    "Datenschutz: Ihr Standort bleibt auf dem Gerät. Für die Suche nach Haltestellen in der Nähe geht nur eine auf etwa 100 Meter gerundete Angabe an Transitous, bei der Textsuche eine auf etwa einen Kilometer gerundete. Favoriten und Einstellungen verlassen das Gerät nicht.\n\n" +
+    "Datenschutz: Der Standort bleibt auf dem Gerät. Für die Suche nach Haltestellen in der Nähe geht nur eine auf etwa 100 Meter gerundete Angabe an Transitous, bei der Textsuche eine auf etwa einen Kilometer gerundete. Favoriten und Einstellungen verlassen das Gerät nicht.\n\n" +
     "Schrift Source Sans 3, Adobe, SIL Open Font License 1.1. Material Icons und Android-Bibliotheken von Google, Kotlin von JetBrains, Apache-Lizenz 2.0."
