@@ -405,9 +405,9 @@ class MainActivity : Grundseite() {
 
     private fun zuruecksetzen() {
         val n = app.speicher.eigeneAuswahlen; val b = AlertDialog.Builder(this).setTitle("Verkehrsmittel zurücksetzen")
-        if (n == 0) b.setMessage("Keine Haltestelle hat eine eigene Auswahl. Überall gilt schon die globale Auswahl.").setPositiveButton("OK", null).show()
-        else b.setMessage((if (n == 1) "Eine Haltestelle hat" else "$n Haltestellen haben") + " eine eigene Auswahl. Löschen, damit überall die globale Auswahl gilt?")
-            .setPositiveButton("Zurücksetzen") { _, _ -> app.speicher.auswahlZuruecksetzen(); sagen("Zurückgesetzt. Überall gilt die globale Auswahl.") }.setNegativeButton("Abbrechen", null).show()
+        if (n == 0) b.setMessage("Es gibt keine individuellen Einstellungen. Für alle Haltestellen gilt bereits die globale Auswahl.").setPositiveButton("OK", null).show()
+        else b.setMessage((if (n == 1) "Für eine Haltestelle" else "Für $n Haltestellen") + " wurden individuelle Einstellungen getroffen. Nach dem Zurücksetzen gilt überall die globale Auswahl.")
+            .setPositiveButton("Zurücksetzen") { _, _ -> app.speicher.auswahlZuruecksetzen(); sagen("Zurückgesetzt. Für alle Haltestellen gilt die globale Auswahl.") }.setNegativeButton("Abbrechen", null).show()
     }
 
     private fun einstellungen() = ScrollView(this).apply {

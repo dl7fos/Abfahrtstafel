@@ -8,11 +8,11 @@ Welcher Bus fährt gleich, und hat der Zug Verspätung? Die Abfahrtstafel zeigt 
 
 Abfahrten: Uhrzeit, Gleis, Linie und Ziel in zwei Zeilen, dazu Verspätungen, Ausfälle und Störungsmeldungen, soweit der Betreiber sie liefert.
 
-Fahrt: Tippen Sie eine Linie an und sehen Sie alle Halte. Jeder Halt führt zu seinen eigenen Abfahrten.
+Fahrt: Antippen einer Linie zeigt alle Halte. Jeder Halt führt zu seinen eigenen Abfahrten.
 
-Favoriten und Suche: Merken Sie sich wichtige Haltestellen, sortieren Sie sie nach Wunsch oder suchen Sie nach Namen, auch in den Nachbarländern.
+Favoriten und Suche: Wichtige Haltestellen lassen sich merken und nach Wunsch sortieren. Die Suche findet Haltestellen nach Namen, auch in den Nachbarländern.
 
-Verkehrsmittel: Wählen Sie für jede Haltestelle oder für alle auf einmal, was Sie sehen möchten, zum Beispiel nur Züge.
+Verkehrsmittel: Für jede Haltestelle oder für alle auf einmal lässt sich festlegen, was erscheint, zum Beispiel nur Züge.
 
 Kopieren: Eine Schaltfläche legt die ganze Liste in die Zwischenablage.
 
