@@ -167,15 +167,18 @@ object Worte {
     /** Kurz für das Auge: „+3“, „pünktlich“ oder nichts, wenn keine Echtzeit vorliegt. */
     fun lage(z: Zeit, echtzeit: Boolean, ausfall: Boolean) = when { ausfall -> tr("fällt aus"); z.spaet > 0 -> "+${z.spaet}"; z.spaet < 0 -> "${z.spaet}"; echtzeit -> tr("pünktlich"); else -> "" }
     fun lageLang(z: Zeit, echtzeit: Boolean, ausfall: Boolean) = when { ausfall -> tr("fällt aus"); z.spaet > 0 -> tr("{0} später, geplant {1}", minuten(z.spaet), z.uhr(z.plan)); z.spaet < 0 -> tr("{0} früher, geplant {1}", minuten(-z.spaet), z.uhr(z.plan)); echtzeit -> tr("pünktlich"); else -> "" }
-    /** Tag, falls die Abfahrt nicht heute ist. */
-    fun tag(z: Zeit, heute: LocalDate = LocalDate.now(z.zone)): String = z.ist.atZone(z.zone).toLocalDate().let { d -> when (d) { heute -> ""; heute.plusDays(1) -> tr("morgen"); else -> DateTimeFormatter.ofPattern(if (Sprache.englisch) "EEEE, d MMMM" else "EEEE, d. MMMM", Sprache.ort).format(d) } }
+    /** Tag, falls die Fahrt nicht heute ist: in Worten, wenn es einer der Nachbartage ist, sonst als Datum. */
+    fun tag(z: Zeit, heute: LocalDate = LocalDate.now(z.zone)): String = z.ist.atZone(z.zone).toLocalDate().let { d -> when (d) {
+        heute -> ""; heute.plusDays(1) -> tr("morgen"); heute.plusDays(2) -> tr("übermorgen"); heute.minusDays(1) -> tr("gestern")
+        else -> DateTimeFormatter.ofPattern(if (Sprache.englisch) "EEEE, d MMMM" else "EEEE, d. MMMM", Sprache.ort).format(d)
+    } }
 
     /** Minuten bis [z], gerechnet wie beim Blick auf die Uhr, also in vollen Minuten. */
     fun bis(z: Zeit, jetzt: Instant): Long = Duration.between(jetzt.truncatedTo(ChronoUnit.MINUTES), z.ist.truncatedTo(ChronoUnit.MINUTES)).toMinutes()
-    /** [anzeige] ist "uhr", "minuten" oder "beides". Ab zwölf Stunden bleibt es bei der Uhrzeit. */
-    fun wann(z: Zeit, anzeige: String, kurz: Boolean, jetzt: Instant): String {
+    /** Uhrzeit, davor der Tag und bis zwei Stunden im Voraus dahinter die Restzeit. Steht eine Restzeit da, ist der Tag überflüssig, auch kurz vor Mitternacht. */
+    fun wann(z: Zeit, kurz: Boolean, jetzt: Instant): String {
         val m = bis(z, jetzt)
-        if (anzeige == "uhr" || m !in RESTZEIT) return z.uhr()
+        if (m !in RESTZEIT) return listOf(tag(z, jetzt.atZone(z.zone).toLocalDate()), z.uhr()).filter { it.isNotEmpty() }.joinToString(if (kurz) "  " else ", ")
         val st = (m / 60).toInt(); val mi = (m % 60).toInt()
         val rest = when {
             m == 0L -> tr("jetzt")
@@ -183,15 +186,16 @@ object Worte {
             kurz -> if (mi == 0) tr("in {0} Std.", st) else tr("in {0} Std. {1} Min.", st, mi)
             else -> stunden(st).let { if (mi == 0) tr("in {0}", it) else tr("in {0} und {1}", it, minuten(mi)) }
         }
-        return if (anzeige == "beides") z.uhr() + (if (kurz) "  " else ", ") + rest else rest
+        return z.uhr() + (if (kurz) "  " else ", ") + rest
     }
-    private val RESTZEIT = 0L until 12 * 60L
+    private val RESTZEIT = 0L..120L
     private fun stunden(n: Int) = if (n == 1) tr("1 Stunde") else tr("{0} Stunden", n)
-    private fun tagVor(z: Zeit, anzeige: String, jetzt: Instant) = if (anzeige != "uhr" && bis(z, jetzt) in 0L..59L) null else tag(z).ifEmpty { null }
     private fun steig(a: Abfahrt) = a.gleis?.let { g -> gleis(g, a.mittel).let { if (a.planGleis != null && a.planGleis != g) tr("{0} statt {1}", it, a.planGleis) else it } }
-    fun zeile1(a: Abfahrt, anzeige: String = "uhr", jetzt: Instant = Instant.now()) = listOfNotNull(tagVor(a.zeit, anzeige, jetzt), wann(a.zeit, anzeige, true, jetzt), lage(a.zeit, a.echtzeit, a.ausfall).ifEmpty { null }, steig(a)).joinToString("  ")
+    fun zeile1(a: Abfahrt, jetzt: Instant = Instant.now()) = listOfNotNull(wann(a.zeit, true, jetzt), lage(a.zeit, a.echtzeit, a.ausfall).ifEmpty { null }, steig(a)).joinToString("  ")
+    /** Für die Zwischenablage ohne Restzeit, sie wäre beim Lesen überholt. */
+    fun zeile1Kopie(a: Abfahrt) = listOfNotNull(tag(a.zeit).ifEmpty { null }, a.zeit.uhr(), lage(a.zeit, a.echtzeit, a.ausfall).ifEmpty { null }, steig(a)).joinToString("  ")
     fun zeile2(a: Abfahrt, ankunft: Boolean = false) = if (!ankunft) "${a.linie}  ${a.ziel}" else if (a.von.isEmpty()) a.linie else tr("{0}  aus {1}", a.linie, a.von)
-    fun gesprochen(a: Abfahrt, ankunft: Boolean = false, anzeige: String = "uhr", jetzt: Instant = Instant.now()) = listOfNotNull(tagVor(a.zeit, anzeige, jetzt), wann(a.zeit, anzeige, false, jetzt), steig(a), if (!ankunft) tr("{0} nach {1}", a.linie, a.ziel) else if (a.von.isEmpty()) a.linie else tr("{0} aus {1}", a.linie, a.von),
+    fun gesprochen(a: Abfahrt, ankunft: Boolean = false, jetzt: Instant = Instant.now()) = listOfNotNull(wann(a.zeit, false, jetzt), steig(a), if (!ankunft) tr("{0} nach {1}", a.linie, a.ziel) else if (a.von.isEmpty()) a.linie else tr("{0} aus {1}", a.linie, a.von),
         lageLang(a.zeit, a.echtzeit, a.ausfall).ifEmpty { null }, a.hinweise.takeIf { it.isNotEmpty() }?.let { tr("Hinweis: {0}", it.joinToString(". ")) }).joinToString(", ")
 
     fun halt1(s: Station, m: Mittel, echtzeit: Boolean): String { val z = s.ab ?: s.an ?: return ""; return listOfNotNull(z.uhr(), lage(z, echtzeit, s.ausfall).ifEmpty { null }, s.gleis?.let { gleis(it, m) }).joinToString("  ") }
@@ -209,10 +213,6 @@ class Speicher(c: Context) {
     var ansicht: String
         get() = p.getString("ansicht", "auto")!!
         set(v) = p.edit().putString("ansicht", v).apply()
-    /** Zeiten in der Tafel: "uhr", "minuten" oder "beides". */
-    var zeitanzeige: String
-        get() = p.getString("zeit", "uhr")!!
-        set(v) = p.edit().putString("zeit", v).apply()
     /** Suchgebiet: "de", "nachbarn" oder "alle". */
     var gebiet: String
         get() = p.getString("gebiet", "nachbarn")!!

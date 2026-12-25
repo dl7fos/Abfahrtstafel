@@ -473,8 +473,6 @@ class MainActivity : Grundseite() {
         }, RadioGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) }) }
         titel(tr("Ansicht"))
         wahl(listOf("auto" to tr("Automatisch, wie das Gerät"), "hell" to tr("Hell"), "dunkel" to tr("Dunkel")), app.speicher.ansicht) { app.speicher.ansicht = it; app.ansichtAnwenden() }
-        titel(tr("Zeitanzeige"))
-        wahl(listOf("uhr" to tr("Uhrzeit"), "minuten" to tr("In wie vielen Minuten"), "beides" to tr("Beides")), app.speicher.zeitanzeige) { app.speicher.zeitanzeige = it }
         titel(tr("Suchgebiet"))
         wahl(listOf("de" to tr("Nur Deutschland"), "nachbarn" to tr("Deutschland und Nachbarländer"), "alle" to tr("Alle verfügbaren Länder")), app.speicher.gebiet) { app.speicher.gebiet = it }
         titel(tr("Verkehrsmittel"))
@@ -581,12 +579,12 @@ class TafelActivity : Grundseite() {
         leer.visibility = if (abfahrten.isEmpty()) View.VISIBLE else View.GONE
         leer.text = if (ankunft) tr("In nächster Zeit kommt hier nichts an, oder die Auswahl der Verkehrsmittel ist zu eng.") else tr("In nächster Zeit fährt hier nichts, oder die Auswahl der Verkehrsmittel ist zu eng.")
         mehr.isEnabled = weiter != null
-        val anzeige = app.speicher.zeitanzeige; val jetzt = java.time.Instant.now()
+        val jetzt = java.time.Instant.now()
         liste.submitList(abfahrten.map { a ->
-            val o = Worte.zeile1(a, anzeige, jetzt); val u = Worte.zeile2(a, ankunft)
+            val o = Worte.zeile1(a, jetzt); val u = Worte.zeile2(a, ankunft)
             // In der Zwischenablage steht immer die Uhrzeit, Minuten wären beim Lesen überholt
-            Zeile((if (ankunft) "an" else "ab") + a.fahrt + a.zeit.plan, o, u, Worte.gesprochen(a, ankunft, anzeige, jetzt),
-                if (a.ausfall || a.zeit.spaet > 0) R.color.spaet else if (ankunft) R.color.ankunft_schrift else R.color.schrift, a.hinweise.joinToString("\n"), Worte.zeile1(a) + "\n" + u, ankunft)
+            Zeile((if (ankunft) "an" else "ab") + a.fahrt + a.zeit.plan, o, u, Worte.gesprochen(a, ankunft, jetzt),
+                if (a.ausfall || a.zeit.spaet > 0) R.color.spaet else if (ankunft) R.color.ankunft_schrift else R.color.schrift, a.hinweise.joinToString("\n"), Worte.zeile1Kopie(a) + "\n" + u, ankunft)
         })
     }
     override fun kopie() = tr("{0} {1}, {2} Uhr", if (ankunft) tr("Ankünfte") else tr("Abfahrten"), kopf.text, java.text.SimpleDateFormat(if (Sprache.englisch) "d MMMM yyyy, HH:mm" else "d. MMMM yyyy, HH:mm", Sprache.ort).format(java.util.Date())) + "\n\n" + liste.currentList.joinToString("\n\n") { it.kopie + if (it.warnung.isEmpty()) "" else "\n" + tr("Hinweis: {0}", it.warnung) }
@@ -648,5 +646,5 @@ private fun anleitung() = listOf(
     tr("Zurück: Die runde Schaltfläche oben links geht eine Seite zurück. Gedrückt halten führt direkt zur Haltestellenauswahl. Dabei füllt sich ein Ring um die Schaltfläche. Mit TalkBack: doppeltippen und halten."),
     tr("Favoriten: „Als Favorit merken“ steht unten in jeder Tafel. Unter „Favoriten“ lässt sich die Reihenfolge ändern, durch Halten und Ziehen oder mit den Aktionen von TalkBack."),
     tr("Verkehrsmittel: Die Schaltfläche neben dem Suchfeld legt fest, was an einer Haltestelle erscheint. In den Einstellungen geht das für alle Haltestellen."),
-    tr("Zeitanzeige: In den Einstellungen stehen Uhrzeit, Minuten oder beides zur Wahl."),
+    tr("Zeiten: Zu jeder Fahrt steht die Uhrzeit. Bis zwei Stunden im Voraus steht dahinter, wie lange es noch dauert. An anderen Tagen steht der Tag davor, zum Beispiel morgen oder übermorgen."),
 ).joinToString("\n\n")

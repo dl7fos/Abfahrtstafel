@@ -176,8 +176,8 @@ class AbfahrtTest {
     }
     private fun unterseiten(n: String) {
         val a = Robolectric.buildActivity(TafelActivity::class.java, TafelActivity.absicht(c, marburg)).setup().get(); warten { legen(a); karten(a).size >= 4 }; bild(a, "tafel$n")
-        c.app.speicher.zeitanzeige = "beides"; knopf(a, "Ankunft").performClick(); warten { legen(a); karten(a).any { " aus " in it.contentDescription } }; bild(a, "ankunft$n")
-        c.app.speicher.zeitanzeige = "uhr"; knopf(a, "Abfahrt").performClick(); warten { legen(a); karten(a).any { " nach " in it.contentDescription } }
+        knopf(a, "Ankunft").performClick(); warten { legen(a); karten(a).any { " aus " in it.contentDescription } }; bild(a, "ankunft$n")
+        knopf(a, "Abfahrt").performClick(); warten { legen(a); karten(a).any { " nach " in it.contentDescription } }
         knopf(a, "Als Favorit merken").performClick(); assertTrue(c.app.speicher.istFavorit(marburg)); knopf(a, "Favorit entfernen").performClick(); assertFalse(c.app.speicher.istFavorit(marburg))
         knopf(a, "Kopieren").performClick(); val t = c.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString(); assertTrue(t, t.startsWith("Abfahrten Marburg Hauptbahnhof, ")); assertTrue(t.split("\n\n").size >= 31)
         knopf(a, "Verkehrsmittel für diese Haltestelle, alle an").performClick(); val d = ShadowAlertDialog.getLatestAlertDialog(); val s = alle(d.window!!.decorView).filterIsInstance<androidx.appcompat.widget.SwitchCompat>(); assertEquals(listOf("Fernzüge", "Regionalzüge", "Bus", "Rufbus und Anruftaxi"), s.map { it.text.toString() }); assertTrue(s.all { it.isChecked })
@@ -190,9 +190,11 @@ class AbfahrtTest {
     @Test fun minutenUndHerkunft() {
         val z = ZoneId.of("Europe/Berlin"); val jetzt = Instant.parse("2026-12-23T09:00:50Z")
         fun a(min: Long) = Abfahrt("x", "RE30", "Frankfurt", Mittel.REGIO, Zeit(Instant.parse("2026-12-23T09:00:00Z").plusSeconds(min * 60), Instant.parse("2026-12-23T09:00:00Z").plusSeconds(min * 60), z), null, null, true, false, emptyList(), "Kassel")
-        assertEquals("10:25", Worte.wann(a(25).zeit, "uhr", true, jetzt)); assertEquals("in 25 Min.", Worte.wann(a(25).zeit, "minuten", true, jetzt)); assertEquals("in 25 Minuten", Worte.wann(a(25).zeit, "minuten", false, jetzt))
-        assertEquals("in 1 Minute", Worte.wann(a(1).zeit, "minuten", false, jetzt)); assertEquals("jetzt", Worte.wann(a(0).zeit, "minuten", false, jetzt)); assertEquals("in 1 Stunde", Worte.wann(a(60).zeit, "minuten", false, jetzt)); assertEquals("in 1 Std. 25 Min.", Worte.wann(a(85).zeit, "minuten", true, jetzt)); assertEquals("in 2 Stunden und 1 Minute", Worte.wann(a(121).zeit, "minuten", false, jetzt)); assertEquals("23:00", Worte.wann(a(780).zeit, "minuten", false, jetzt)); assertEquals("09:59", Worte.wann(a(-1).zeit, "minuten", false, jetzt))
-        assertEquals("10:25, in 25 Minuten", Worte.wann(a(25).zeit, "beides", false, jetzt))
+        fun w(min: Long, kurz: Boolean = false) = Worte.wann(a(min).zeit, kurz, jetzt)
+        assertEquals("10:25, in 25 Minuten", w(25)); assertEquals("10:25  in 25 Min.", w(25, true)); assertEquals("10:01, in 1 Minute", w(1)); assertEquals("10:00, jetzt", w(0)); assertEquals("11:00, in 1 Stunde", w(60))
+        assertEquals("11:25  in 1 Std. 25 Min.", w(85, true)); assertEquals("12:00, in 2 Stunden", w(120)); assertEquals("12:01", w(121)); assertEquals("09:59", w(-1))
+        assertEquals("morgen, 10:00", w(1440)); assertEquals("übermorgen  10:00", w(2880, true)); assertEquals("gestern, 10:00", w(-1440)); assertEquals("Samstag, 26. Dezember, 10:00", w(4320))
+        val spaet = Zeit(Instant.parse("2026-12-23T23:05:00Z"), Instant.parse("2026-12-23T23:05:00Z"), z); assertEquals("Über Mitternacht ohne Tag", "00:05, in 10 Minuten", Worte.wann(spaet, false, Instant.parse("2026-12-23T22:55:00Z")))
         assertEquals("RE30  aus Kassel", Worte.zeile2(a(5), true)); assertTrue("RE30 aus Kassel" in Worte.gesprochen(a(5), true)); assertTrue("RE30 nach Frankfurt" in Worte.gesprochen(a(5)))
     }
     @Test fun ankunftGiltNurKurz() {
@@ -231,7 +233,7 @@ class AbfahrtTest {
     @Test fun aufEnglisch() {
         RuntimeEnvironment.setQualifiers("en-rGB-w360dp-h740dp-xhdpi"); standort(); c.app.onConfigurationChanged(c.resources.configuration); assertTrue(Sprache.englisch)
         try {
-            c.app.speicher.zeitanzeige = "minuten"; val a = Robolectric.buildActivity(MainActivity::class.java).setup().get(); warten { legen(a); karten(a).isNotEmpty() }; bild(a, "en_umgebung"); val gesehen = ArrayList<String>()
+            val a = Robolectric.buildActivity(MainActivity::class.java).setup().get(); warten { legen(a); karten(a).isNotEmpty() }; bild(a, "en_umgebung"); val gesehen = ArrayList<String>()
             fun merken(x: android.app.Activity) { gesehen += sichtbar(x).flatMap { listOfNotNull((it as? TextView)?.text?.toString(), it.contentDescription?.toString()) } }
             merken(a); knopf(a, "Settings").performClick(); bild(a, "en_einstellungen"); merken(a)
             knopf(a, "Instructions").performClick(); val anl = shadowOf(ShadowAlertDialog.getLatestAlertDialog()).message.toString(); assertTrue(anl, "Hold it to go straight to the stop selection" in anl && "Arrivals" in anl); a.finish()
@@ -242,7 +244,7 @@ class AbfahrtTest {
         } finally { RuntimeEnvironment.setQualifiers("de-rDE"); c.app.onConfigurationChanged(c.resources.configuration) }
     }
     @Test fun minutenInBeidenAnsichten() {
-        vorlauf = 57; c.app.speicher.zeitanzeige = "beides"
+        vorlauf = 57; 
         val s = Robolectric.buildActivity(TafelActivity::class.java, TafelActivity.absicht(c, marburg)).setup().get(); warten { legen(s); karten(s).size >= 3 }
         fun zeigt() = karten(s).map { it.contentDescription.toString() }.also { println(it.take(3)) }
         assertTrue("Abfahrt", zeigt().all { " Minute" in it || " Stunde" in it }); knopf(s, "Ankunft").performClick(); warten { legen(s); karten(s).any { " aus " in it.contentDescription } }
