@@ -46,6 +46,9 @@ class AbfahrtTest {
     private lateinit var server: ServerSocket
     private val anfragen = Collections.synchronizedList(ArrayList<String>())
     private var code = "200 OK"
+    /** Verlegt den ersten Tag der Testdaten so, dass die erste Fahrt in [vorlauf] Minuten kommt. */
+    private var vorlauf: Long? = null
+    private fun jetztig(t: String): String { val v = vorlauf ?: return t; val z = Regex("\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ"); val erste = Instant.parse(z.find(t.substringAfter("scheduled"))!!.value); val d = java.time.Duration.between(erste, Instant.now().plusSeconds(v * 60)); return z.replace(t) { Instant.parse(it.value).plus(d).truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString() } }
     private val marburg get() = Quelle.treffer(JSONArray(datei("suche.json")))[0]
 
     @Before fun an() {
@@ -56,7 +59,7 @@ class AbfahrtTest {
                 while (!z.isNullOrEmpty()) { if (z.startsWith("User-Agent")) anfragen += "$pfad | $z"; z = r.readLine() }
                 val alt = "alteKennung" in pfad
                 val b = datei(when { "map/stops" in pfad -> { val h = pfad.substringAfter("max=").substringBefore(",").toDouble() - 50.706; if (h < .01) "stops0.8.json" else if (h < .03) "stops2.5.json" else "stops7.json" }
-                    "geocode" in pfad -> "suche.json"; "trip" in pfad -> "fahrt.json"; else -> "tafel.json" }).let { if ("arriveBy" in pfad) it.replace("\"departure\"", "\"arrival\"").replace("\"scheduledDeparture\"", "\"scheduledArrival\"") else it }.toByteArray()
+                    "geocode" in pfad -> "suche.json"; "trip" in pfad -> "fahrt.json"; else -> "tafel.json" }).let { if ("arriveBy" in pfad) it.replace("\"departure\"", "\"arrival\"").replace("\"scheduledDeparture\"", "\"scheduledArrival\"") else it }.let { jetztig(it) }.toByteArray()
                 s.getOutputStream().apply { write("HTTP/1.1 ${if (alt) "404 Weg" else code}\r\nContent-Length: ${b.size}\r\nConnection: close\r\n\r\n".toByteArray()); write(b); flush() }
             } } catch (e: java.io.IOException) { }
         }.start()
@@ -188,7 +191,7 @@ class AbfahrtTest {
         val z = ZoneId.of("Europe/Berlin"); val jetzt = Instant.parse("2026-12-23T09:00:50Z")
         fun a(min: Long) = Abfahrt("x", "RE30", "Frankfurt", Mittel.REGIO, Zeit(Instant.parse("2026-12-23T09:00:00Z").plusSeconds(min * 60), Instant.parse("2026-12-23T09:00:00Z").plusSeconds(min * 60), z), null, null, true, false, emptyList(), "Kassel")
         assertEquals("10:25", Worte.wann(a(25).zeit, "uhr", true, jetzt)); assertEquals("in 25 Min.", Worte.wann(a(25).zeit, "minuten", true, jetzt)); assertEquals("in 25 Minuten", Worte.wann(a(25).zeit, "minuten", false, jetzt))
-        assertEquals("in 1 Minute", Worte.wann(a(1).zeit, "minuten", false, jetzt)); assertEquals("jetzt", Worte.wann(a(0).zeit, "minuten", false, jetzt)); assertEquals("11:00", Worte.wann(a(60).zeit, "minuten", false, jetzt))
+        assertEquals("in 1 Minute", Worte.wann(a(1).zeit, "minuten", false, jetzt)); assertEquals("jetzt", Worte.wann(a(0).zeit, "minuten", false, jetzt)); assertEquals("in 1 Stunde", Worte.wann(a(60).zeit, "minuten", false, jetzt)); assertEquals("in 1 Std. 25 Min.", Worte.wann(a(85).zeit, "minuten", true, jetzt)); assertEquals("in 2 Stunden und 1 Minute", Worte.wann(a(121).zeit, "minuten", false, jetzt)); assertEquals("23:00", Worte.wann(a(780).zeit, "minuten", false, jetzt)); assertEquals("09:59", Worte.wann(a(-1).zeit, "minuten", false, jetzt))
         assertEquals("10:25, in 25 Minuten", Worte.wann(a(25).zeit, "beides", false, jetzt))
         assertEquals("RE30  aus Kassel", Worte.zeile2(a(5), true)); assertTrue("RE30 aus Kassel" in Worte.gesprochen(a(5), true)); assertTrue("RE30 nach Frankfurt" in Worte.gesprochen(a(5)))
     }
@@ -203,7 +206,7 @@ class AbfahrtTest {
     }
     @Test fun zurueckKurzUndLang() {
         val s = Robolectric.buildActivity(TafelActivity::class.java, TafelActivity.absicht(c, marburg)).setup().get(); legen(s)
-        fun zur() = sichtbar(s).first { it.contentDescription == "Zurück" }
+        fun zur() = sichtbar(s).first { it.contentDescription == "Zurück, halten für Startseite" }
         zur().performLongClick(); val i = shadowOf(s).nextStartedActivity; assertEquals(MainActivity::class.java.name, i.component!!.className); assertTrue(i.flags and android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP != 0)
         assertEquals("zur Haltestellenauswahl", zur().createAccessibilityNodeInfo().actionList.first { it.id == android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK }.label)
         assertFalse(s.isFinishing); zur().performClick(); assertTrue(s.isFinishing)
@@ -237,6 +240,13 @@ class AbfahrtTest {
             karten(s)[0].performClick(); val f = Robolectric.buildActivity(FahrtActivity::class.java, shadowOf(s).nextStartedActivity).setup().get(); warten { legen(f); karten(f).size >= 2 }; bild(f, "en_fahrt"); merken(f); s.finish(); f.finish()
             assertEquals(emptyList<String>(), gesehen.filter { Regex("\\b(Gleis|Steig|nach|aus|Uhr|Stand|Abfahrten|Ankunft|Zurück|später|pünktlich|Meter|Bus und|Haltestelle|Minuten|für|und)\\b").containsMatchIn(it) })
         } finally { RuntimeEnvironment.setQualifiers("de-rDE"); c.app.onConfigurationChanged(c.resources.configuration) }
+    }
+    @Test fun minutenInBeidenAnsichten() {
+        vorlauf = 57; c.app.speicher.zeitanzeige = "beides"
+        val s = Robolectric.buildActivity(TafelActivity::class.java, TafelActivity.absicht(c, marburg)).setup().get(); warten { legen(s); karten(s).size >= 3 }
+        fun zeigt() = karten(s).map { it.contentDescription.toString() }.also { println(it.take(3)) }
+        assertTrue("Abfahrt", zeigt().all { " Minute" in it || " Stunde" in it }); knopf(s, "Ankunft").performClick(); warten { legen(s); karten(s).any { " aus " in it.contentDescription } }
+        assertTrue("Ankunft", zeigt().all { " Minute" in it || " Stunde" in it }); s.finish()
     }
     @Test fun hell() { hauptseite("_hell"); c.app.speicher.favoritUmschalten(marburg); unterseiten("_hell") }
     @Test fun dunkel() { RuntimeEnvironment.setQualifiers("+night"); c.app.speicher.ansicht = "dunkel"; c.app.ansichtAnwenden(); hauptseite("_dunkel"); c.app.speicher.favoritUmschalten(marburg); unterseiten("_dunkel") }

@@ -172,14 +172,22 @@ object Worte {
 
     /** Minuten bis [z], gerechnet wie beim Blick auf die Uhr, also in vollen Minuten. */
     fun bis(z: Zeit, jetzt: Instant): Long = Duration.between(jetzt.truncatedTo(ChronoUnit.MINUTES), z.ist.truncatedTo(ChronoUnit.MINUTES)).toMinutes()
-    /** [anzeige] ist "uhr", "minuten" oder "beides". Ab einer Stunde bleibt es bei der Uhrzeit. */
+    /** [anzeige] ist "uhr", "minuten" oder "beides". Ab zwölf Stunden bleibt es bei der Uhrzeit. */
     fun wann(z: Zeit, anzeige: String, kurz: Boolean, jetzt: Instant): String {
         val m = bis(z, jetzt)
-        if (anzeige == "uhr" || m > 59 || m < 0) return z.uhr()
-        val rest = if (m == 0L) tr("jetzt") else if (kurz) tr("in {0} Min.", m) else tr("in {0}", minuten(m.toInt()))
+        if (anzeige == "uhr" || m !in RESTZEIT) return z.uhr()
+        val st = (m / 60).toInt(); val mi = (m % 60).toInt()
+        val rest = when {
+            m == 0L -> tr("jetzt")
+            st == 0 -> if (kurz) tr("in {0} Min.", mi) else tr("in {0}", minuten(mi))
+            kurz -> if (mi == 0) tr("in {0} Std.", st) else tr("in {0} Std. {1} Min.", st, mi)
+            else -> stunden(st).let { if (mi == 0) tr("in {0}", it) else tr("in {0} und {1}", it, minuten(mi)) }
+        }
         return if (anzeige == "beides") z.uhr() + (if (kurz) "  " else ", ") + rest else rest
     }
-    private fun tagVor(z: Zeit, anzeige: String, jetzt: Instant) = if (anzeige != "uhr" && bis(z, jetzt) in 0..59) null else tag(z).ifEmpty { null }
+    private val RESTZEIT = 0L until 12 * 60L
+    private fun stunden(n: Int) = if (n == 1) tr("1 Stunde") else tr("{0} Stunden", n)
+    private fun tagVor(z: Zeit, anzeige: String, jetzt: Instant) = if (anzeige != "uhr" && bis(z, jetzt) in 0L..59L) null else tag(z).ifEmpty { null }
     private fun steig(a: Abfahrt) = a.gleis?.let { g -> gleis(g, a.mittel).let { if (a.planGleis != null && a.planGleis != g) tr("{0} statt {1}", it, a.planGleis) else it } }
     fun zeile1(a: Abfahrt, anzeige: String = "uhr", jetzt: Instant = Instant.now()) = listOfNotNull(tagVor(a.zeit, anzeige, jetzt), wann(a.zeit, anzeige, true, jetzt), lage(a.zeit, a.echtzeit, a.ausfall).ifEmpty { null }, steig(a)).joinToString("  ")
     fun zeile2(a: Abfahrt, ankunft: Boolean = false) = if (!ankunft) "${a.linie}  ${a.ziel}" else if (a.von.isEmpty()) a.linie else tr("{0}  aus {1}", a.linie, a.von)

@@ -157,7 +157,7 @@ class Zurueckknopf(s: Grundseite, zurueck: () -> Unit, zumStart: () -> Unit) : L
         }
     }
     init {
-        orientation = VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; isClickable = true; isFocusable = true; contentDescription = tr("Zurück")
+        orientation = VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; isClickable = true; isFocusable = true; contentDescription = tr("Zurück, halten für Startseite")
         addView(kreis, LayoutParams(s.dp(56), s.dp(56)))
         addView(s.text(tr("Halten: Start"), 14f, true).apply { gravity = Gravity.CENTER }, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         for (i in 0 until childCount) getChildAt(i).importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -648,5 +648,5 @@ private fun anleitung() = listOf(
     tr("Zurück: Die runde Schaltfläche oben links geht eine Seite zurück. Gedrückt halten führt direkt zur Haltestellenauswahl. Dabei füllt sich ein Ring um die Schaltfläche. Mit TalkBack: doppeltippen und halten."),
     tr("Favoriten: „Als Favorit merken“ steht unten in jeder Tafel. Unter „Favoriten“ lässt sich die Reihenfolge ändern, durch Halten und Ziehen oder mit den Aktionen von TalkBack."),
     tr("Verkehrsmittel: Die Schaltfläche neben dem Suchfeld legt fest, was an einer Haltestelle erscheint. In den Einstellungen geht das für alle Haltestellen."),
-    tr("Zeitanzeige: In den Einstellungen stehen Uhrzeit, Minuten oder beides zur Wahl. Ab einer Stunde bleibt es bei der Uhrzeit."),
+    tr("Zeitanzeige: In den Einstellungen stehen Uhrzeit, Minuten oder beides zur Wahl."),
 ).joinToString("\n\n")
