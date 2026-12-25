@@ -11,4 +11,7 @@
     <color name="akzent">#1D4ED8</color>
     <color name="spaet">#B3261E</color>
     <color name="puenktlich">#0B6B2E</color>
+    <color name="ankunft_schrift">#1A2233</color>
+    <color name="ankunft_grund">#FFFBE6</color>
+    <color name="ankunft_flaeche">#FFF2B8</color>
 </resources>

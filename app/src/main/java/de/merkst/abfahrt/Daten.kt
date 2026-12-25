@@ -14,6 +14,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.asin
@@ -50,7 +51,7 @@ data class Zeit(val plan: Instant, val ist: Instant, val zone: ZoneId) {
     private companion object { val UHR: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.GERMANY) }
 }
 
-data class Abfahrt(val fahrt: String, val linie: String, val ziel: String, val mittel: Mittel, val zeit: Zeit, val gleis: String?, val planGleis: String?, val echtzeit: Boolean, val ausfall: Boolean, val hinweise: List<String>)
+data class Abfahrt(val fahrt: String, val linie: String, val ziel: String, val mittel: Mittel, val zeit: Zeit, val gleis: String?, val planGleis: String?, val echtzeit: Boolean, val ausfall: Boolean, val hinweise: List<String>, val von: String = "")
 data class Tafel(val name: String, val abfahrten: List<Abfahrt>, val weiter: String?)
 data class Station(val halt: Halt, val an: Zeit?, val ab: Zeit?, val gleis: String?, val planGleis: String?, val ausfall: Boolean)
 data class Fahrt(val mittel: Mittel, val linie: String, val ziel: String, val betreiber: String, val echtzeit: Boolean, val stationen: List<Station>, val hinweise: List<String>)
@@ -119,20 +120,21 @@ object Quelle {
     }.distinctBy { it.name to it.ort }
 
     /** Ändert ein Verkehrsverbund seine Kennungen, findet [abfahrten] einen gemerkten Halt über Name und Lage wieder. */
-    suspend fun abfahrten(h: Halt, aus: Set<Mittel>, weiter: String? = null, n: Int = 30): Tafel = try { abfahrten(h.id, aus, weiter, n) } catch (e: Unbekannt) {
+    suspend fun abfahrten(h: Halt, aus: Set<Mittel>, weiter: String? = null, n: Int = 30, ankunft: Boolean = false): Tafel = try { abfahrten(h.id, aus, weiter, n, ankunft) } catch (e: Unbekannt) {
         val neu = suchen(h.name, emptySet(), h.lat to h.lon).firstOrNull { meter(h.lat, h.lon, it.lat, it.lon) < 500 } ?: throw e
-        abfahrten(neu.id, aus, weiter, n)
+        abfahrten(neu.id, aus, weiter, n, ankunft)
     }
     private class Unbekannt(code: Int) : IOException("Status $code")
-    private suspend fun abfahrten(halt: String, aus: Set<Mittel>, weiter: String?, n: Int): Tafel {
+    private suspend fun abfahrten(halt: String, aus: Set<Mittel>, weiter: String?, n: Int, ankunft: Boolean): Tafel {
         val an = Mittel.entries - aus
-        val t = holen("/api/v6/stoptimes", "stopId" to halt, "n" to "$n", "language" to "de", "pageCursor" to weiter, "mode" to if (aus.isEmpty()) null else an.flatMap { it.kennungen.toList() }.joinToString(","))
-        return deuten { tafel(JSONObject(t)) }
+        val t = holen("/api/v6/stoptimes", "stopId" to halt, "n" to "$n", "language" to "de", "pageCursor" to weiter,
+            "arriveBy" to if (ankunft) "true" else null, "direction" to if (ankunft && weiter == null) "LATER" else null, "mode" to if (aus.isEmpty()) null else an.flatMap { it.kennungen.toList() }.joinToString(","))
+        return deuten { tafel(JSONObject(t), ankunft) }
     }
-    fun tafel(o: JSONObject) = Tafel(o.optJSONObject("place")?.optString("name").orEmpty(), o.getJSONArray("stopTimes").objekte().mapNotNull { s ->
-        val p = s.getJSONObject("place"); val z = zeit(p, "eparture") ?: return@mapNotNull null
+    fun tafel(o: JSONObject, ankunft: Boolean = false) = Tafel(o.optJSONObject("place")?.optString("name").orEmpty(), o.getJSONArray("stopTimes").objekte().mapNotNull { s ->
+        val p = s.getJSONObject("place"); val z = zeit(p, if (ankunft) "rrival" else "eparture") ?: return@mapNotNull null
         Abfahrt(s.getString("tripId"), linie(s), s.optString("headsign"), Mittel.von(s.getString("mode")), z, (p.text("track") ?: p.text("scheduledTrack"))?.ohneRaute(), p.text("scheduledTrack")?.ohneRaute(), s.optBoolean("realTime"),
-            s.optBoolean("cancelled") || s.optBoolean("tripCancelled") || p.optBoolean("cancelled"), hinweise(p, s))
+            s.optBoolean("cancelled") || s.optBoolean("tripCancelled") || p.optBoolean("cancelled"), hinweise(p, s), s.optJSONObject("tripFrom")?.optString("name").orEmpty())
     }, o.text("nextPageCursor"))
 
     suspend fun fahrt(id: String): Fahrt { val t = holen("/api/v6/trip", "tripId" to id, "language" to "de"); return deuten { fahrt(JSONObject(t)) } }
@@ -167,9 +169,21 @@ object Worte {
     /** Tag, falls die Abfahrt nicht heute ist. */
     fun tag(z: Zeit, heute: LocalDate = LocalDate.now(z.zone)): String = z.ist.atZone(z.zone).toLocalDate().let { d -> when (d) { heute -> ""; heute.plusDays(1) -> "morgen"; else -> DateTimeFormatter.ofPattern("EEEE, d. MMMM", Locale.GERMANY).format(d) } }
 
-    fun zeile1(a: Abfahrt) = listOfNotNull(tag(a.zeit).ifEmpty { null }, a.zeit.uhr(), lage(a.zeit, a.echtzeit, a.ausfall).ifEmpty { null }, a.gleis?.let { gleis(it, a.mittel) + if (a.planGleis != null && a.planGleis != it) " statt ${a.planGleis}" else "" }).joinToString("  ")
-    fun zeile2(a: Abfahrt) = "${a.linie}  ${a.ziel}"
-    fun gesprochen(a: Abfahrt) = listOfNotNull(tag(a.zeit).ifEmpty { null }, a.zeit.uhr(), a.gleis?.let { gleis(it, a.mittel) + if (a.planGleis != null && a.planGleis != it) " statt ${a.planGleis}" else "" }, "${a.linie} nach ${a.ziel}",
+    /** Minuten bis [z], gerechnet wie beim Blick auf die Uhr, also in vollen Minuten. */
+    fun bis(z: Zeit, jetzt: Instant): Long = Duration.between(jetzt.truncatedTo(ChronoUnit.MINUTES), z.ist.truncatedTo(ChronoUnit.MINUTES)).toMinutes()
+    /** [anzeige] ist "uhr", "minuten" oder "beides". Ab einer Stunde bleibt es bei der Uhrzeit. */
+    fun wann(z: Zeit, anzeige: String, kurz: Boolean, jetzt: Instant): String {
+        val m = bis(z, jetzt)
+        if (anzeige == "uhr" || m > 59 || m < 0) return z.uhr()
+        val rest = if (m == 0L) "jetzt" else "in " + if (kurz) "$m Min." else minuten(m.toInt())
+        return if (anzeige == "beides") z.uhr() + (if (kurz) "  " else ", ") + rest else rest
+    }
+    private fun tagVor(z: Zeit, anzeige: String, jetzt: Instant) = if (anzeige != "uhr" && bis(z, jetzt) in 0..59) null else tag(z).ifEmpty { null }
+    private fun richtung(a: Abfahrt, ankunft: Boolean, wort: String) = if (!ankunft) "${a.linie}$wort${a.ziel}" else if (a.von.isEmpty()) a.linie else "${a.linie}${wort.replace("nach", "aus")}${a.von}"
+    private fun steig(a: Abfahrt) = a.gleis?.let { gleis(it, a.mittel) + if (a.planGleis != null && a.planGleis != it) " statt ${a.planGleis}" else "" }
+    fun zeile1(a: Abfahrt, anzeige: String = "uhr", jetzt: Instant = Instant.now()) = listOfNotNull(tagVor(a.zeit, anzeige, jetzt), wann(a.zeit, anzeige, true, jetzt), lage(a.zeit, a.echtzeit, a.ausfall).ifEmpty { null }, steig(a)).joinToString("  ")
+    fun zeile2(a: Abfahrt, ankunft: Boolean = false) = if (!ankunft) "${a.linie}  ${a.ziel}" else if (a.von.isEmpty()) a.linie else "${a.linie}  aus ${a.von}"
+    fun gesprochen(a: Abfahrt, ankunft: Boolean = false, anzeige: String = "uhr", jetzt: Instant = Instant.now()) = listOfNotNull(tagVor(a.zeit, anzeige, jetzt), wann(a.zeit, anzeige, false, jetzt), steig(a), richtung(a, ankunft, " nach "),
         lageLang(a.zeit, a.echtzeit, a.ausfall).ifEmpty { null }, a.hinweise.takeIf { it.isNotEmpty() }?.joinToString(". ", "Hinweis: ")).joinToString(", ")
 
     fun halt1(s: Station, m: Mittel, echtzeit: Boolean): String { val z = s.ab ?: s.an ?: return ""; return listOfNotNull(z.uhr(), lage(z, echtzeit, s.ausfall).ifEmpty { null }, s.gleis?.let { gleis(it, m) }).joinToString("  ") }
@@ -187,6 +201,10 @@ class Speicher(c: Context) {
     var ansicht: String
         get() = p.getString("ansicht", "auto")!!
         set(v) = p.edit().putString("ansicht", v).apply()
+    /** Zeiten in der Tafel: "uhr", "minuten" oder "beides". */
+    var zeitanzeige: String
+        get() = p.getString("zeit", "uhr")!!
+        set(v) = p.edit().putString("zeit", v).apply()
     /** Suchgebiet: "de", "nachbarn" oder "alle". */
     var gebiet: String
         get() = p.getString("gebiet", "nachbarn")!!

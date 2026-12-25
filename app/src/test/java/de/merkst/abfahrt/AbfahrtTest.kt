@@ -56,7 +56,7 @@ class AbfahrtTest {
                 while (!z.isNullOrEmpty()) { if (z.startsWith("User-Agent")) anfragen += "$pfad | $z"; z = r.readLine() }
                 val alt = "alteKennung" in pfad
                 val b = datei(when { "map/stops" in pfad -> { val h = pfad.substringAfter("max=").substringBefore(",").toDouble() - 50.706; if (h < .01) "stops0.8.json" else if (h < .03) "stops2.5.json" else "stops7.json" }
-                    "geocode" in pfad -> "suche.json"; "trip" in pfad -> "fahrt.json"; else -> "tafel.json" }).toByteArray()
+                    "geocode" in pfad -> "suche.json"; "trip" in pfad -> "fahrt.json"; else -> "tafel.json" }).let { if ("arriveBy" in pfad) it.replace("\"departure\"", "\"arrival\"").replace("\"scheduledDeparture\"", "\"scheduledArrival\"") else it }.toByteArray()
                 s.getOutputStream().apply { write("HTTP/1.1 ${if (alt) "404 Weg" else code}\r\nContent-Length: ${b.size}\r\nConnection: close\r\n\r\n".toByteArray()); write(b); flush() }
             } } catch (e: java.io.IOException) { }
         }.start()
@@ -173,6 +173,8 @@ class AbfahrtTest {
     }
     private fun unterseiten(n: String) {
         val a = Robolectric.buildActivity(TafelActivity::class.java, TafelActivity.absicht(c, marburg)).setup().get(); warten { legen(a); karten(a).size >= 4 }; bild(a, "tafel$n")
+        c.app.speicher.zeitanzeige = "beides"; knopf(a, "Ankunft").performClick(); warten { legen(a); karten(a).any { " aus " in it.contentDescription } }; bild(a, "ankunft$n")
+        c.app.speicher.zeitanzeige = "uhr"; knopf(a, "Abfahrt").performClick(); warten { legen(a); karten(a).any { " nach " in it.contentDescription } }
         knopf(a, "Als Favorit merken").performClick(); assertTrue(c.app.speicher.istFavorit(marburg)); knopf(a, "Favorit entfernen").performClick(); assertFalse(c.app.speicher.istFavorit(marburg))
         knopf(a, "Kopieren").performClick(); val t = c.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString(); assertTrue(t, t.startsWith("Abfahrten Marburg Hauptbahnhof, ")); assertTrue(t.split("\n\n").size >= 31)
         knopf(a, "Verkehrsmittel für diese Haltestelle, alle an").performClick(); val d = ShadowAlertDialog.getLatestAlertDialog(); val s = alle(d.window!!.decorView).filterIsInstance<androidx.appcompat.widget.SwitchCompat>(); assertEquals(listOf("Fernzüge", "Regionalzüge", "Bus", "Rufbus und Anruftaxi"), s.map { it.text.toString() }); assertTrue(s.all { it.isChecked })
@@ -181,6 +183,23 @@ class AbfahrtTest {
         c.app.speicher.auswahlZuruecksetzen(); karten(a)[0].performClick(); val i = shadowOf(a).nextStartedActivity; assertEquals(FahrtActivity::class.java.name, i.component!!.className); a.finish()
         val f = Robolectric.buildActivity(FahrtActivity::class.java, i).setup().get(); warten { legen(f); karten(f).size >= 4 }; legen(f); assertTrue("Springt zum eigenen Halt", karten(f).any { "Gewählter Halt" in it.contentDescription }); bild(f, "fahrt$n")
         karten(f)[0].performClick(); assertEquals(TafelActivity::class.java.name, shadowOf(f).nextStartedActivity.component!!.className); f.finish()
+    }
+    @Test fun minutenUndHerkunft() {
+        val z = ZoneId.of("Europe/Berlin"); val jetzt = Instant.parse("2026-12-23T09:00:50Z")
+        fun a(min: Long) = Abfahrt("x", "RE30", "Frankfurt", Mittel.REGIO, Zeit(Instant.parse("2026-12-23T09:00:00Z").plusSeconds(min * 60), Instant.parse("2026-12-23T09:00:00Z").plusSeconds(min * 60), z), null, null, true, false, emptyList(), "Kassel")
+        assertEquals("10:25", Worte.wann(a(25).zeit, "uhr", true, jetzt)); assertEquals("in 25 Min.", Worte.wann(a(25).zeit, "minuten", true, jetzt)); assertEquals("in 25 Minuten", Worte.wann(a(25).zeit, "minuten", false, jetzt))
+        assertEquals("in 1 Minute", Worte.wann(a(1).zeit, "minuten", false, jetzt)); assertEquals("jetzt", Worte.wann(a(0).zeit, "minuten", false, jetzt)); assertEquals("11:00", Worte.wann(a(60).zeit, "minuten", false, jetzt))
+        assertEquals("10:25, in 25 Minuten", Worte.wann(a(25).zeit, "beides", false, jetzt))
+        assertEquals("RE30  aus Kassel", Worte.zeile2(a(5), true)); assertTrue("RE30 aus Kassel" in Worte.gesprochen(a(5), true)); assertTrue("RE30 nach Frankfurt" in Worte.gesprochen(a(5)))
+    }
+    @Test fun ankunftGiltNurKurz() {
+        val a = Robolectric.buildActivity(TafelActivity::class.java, TafelActivity.absicht(c, marburg)).setup(); val s = a.get(); warten { legen(s); karten(s).size >= 4 }
+        assertFalse("arriveBy" in anfragen.last())
+        knopf(s, "Ankunft").performClick(); warten { anfragen.last().let { "arriveBy=true" in it && "direction=LATER" in it } }
+        warten { legen(s); karten(s).any { " aus " in it.contentDescription } }; assertTrue(knopf(s, "Ankunft").isSelected)
+        knopf(s, "Kopieren").performClick(); val t = c.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString(); assertTrue(t, t.startsWith("Ankünfte "))
+        a.pause().stop().restart().start().resume(); assertFalse(knopf(s, "Ankunft").isSelected); assertTrue(knopf(s, "Abfahrt").isSelected)
+        warten { "arriveBy" !in anfragen.last() }; s.finish()
     }
     @Test fun hell() { hauptseite("_hell"); c.app.speicher.favoritUmschalten(marburg); unterseiten("_hell") }
     @Test fun dunkel() { RuntimeEnvironment.setQualifiers("+night"); c.app.speicher.ansicht = "dunkel"; c.app.ansichtAnwenden(); hauptseite("_dunkel"); c.app.speicher.favoritUmschalten(marburg); unterseiten("_dunkel") }

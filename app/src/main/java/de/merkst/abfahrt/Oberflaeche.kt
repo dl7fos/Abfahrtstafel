@@ -74,7 +74,7 @@ class App : Application() {
 val Context.app get() = applicationContext as App
 
 /** Ein Listeneintrag mit zwei Zeilen. [gesprochen] liest TalkBack, [kopie] landet in der Zwischenablage. */
-data class Zeile(val id: String, val oben: String, val unten: String, val gesprochen: String, val farbe: Int = R.color.schrift, val warnung: String = "", val kopie: String = "$oben\n$unten")
+data class Zeile(val id: String, val oben: String, val unten: String, val gesprochen: String, val farbe: Int = R.color.schrift, val warnung: String = "", val kopie: String = "$oben\n$unten", val ankunft: Boolean = false)
 
 /** Wohin sich ein Favorit verschieben lässt. TalkBack bietet das im Aktionsmenü an, Halten öffnet dieselbe Auswahl. */
 enum class Schub(val text: String) { ERSTER("An die erste Stelle"), HOCH("Nach oben"), RUNTER("Nach unten"), LETZTER("An die letzte Stelle") }
@@ -97,7 +97,9 @@ class Liste(private val s: Grundseite, private val was: String, private val schi
     }
     override fun onBindViewHolder(f: Fach, n: Int) {
         val z = getItem(n)
-        f.oben.text = z.oben; f.oben.setTextColor(s.getColor(z.farbe)); f.unten.text = z.unten; f.unten.visibility = if (z.unten.isEmpty()) View.GONE else View.VISIBLE; f.warnung.text = z.warnung; f.warnung.visibility = if (z.warnung.isEmpty()) View.GONE else View.VISIBLE
+        f.oben.text = z.oben; f.oben.setTextColor(s.getColor(z.farbe)); f.unten.text = z.unten; f.unten.setTextColor(s.getColor(if (z.ankunft) R.color.ankunft_schrift else R.color.schrift))
+        // Der Hintergrund setzt eigene Innenabstände zurück
+        f.karte.setBackgroundResource(if (z.ankunft) R.drawable.karte_ankunft else R.drawable.karte); f.karte.setPadding(s.dp(14), s.dp(10), s.dp(14), s.dp(10)); f.unten.visibility = if (z.unten.isEmpty()) View.GONE else View.VISIBLE; f.warnung.text = z.warnung; f.warnung.visibility = if (z.warnung.isEmpty()) View.GONE else View.VISIBLE
         f.karte.contentDescription = z.gesprochen
         f.karte.setOnClickListener { f.bindingAdapterPosition.let { p -> if (p >= 0) tippen(p) } }
         ViewCompat.replaceAccessibilityAction(f.karte, AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK, was, null)
@@ -418,6 +420,8 @@ class MainActivity : Grundseite() {
         }, RadioGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) }) }
         titel("Ansicht")
         wahl(listOf("auto" to "Automatisch, wie das Gerät", "hell" to "Hell", "dunkel" to "Dunkel"), app.speicher.ansicht) { app.speicher.ansicht = it; app.ansichtAnwenden() }
+        titel("Zeitanzeige")
+        wahl(listOf("uhr" to "Uhrzeit", "minuten" to "In wie vielen Minuten", "beides" to "Beides"), app.speicher.zeitanzeige) { app.speicher.zeitanzeige = it }
         titel("Suchgebiet")
         wahl(listOf("de" to "Nur Deutschland", "nachbarn" to "Deutschland und Nachbarländer", "alle" to "Alle verfügbaren Länder"), app.speicher.gebiet) { app.speicher.gebiet = it }
         titel("Verkehrsmittel")
@@ -449,6 +453,11 @@ class TafelActivity : Grundseite() {
     private var weiter: String? = null
     private var seiten = 1
     private var job: Job? = null
+    private var ankunft = false
+    /** Eine Ansage bleibt offen, bis ein Abruf sie eingelöst hat, auch wenn der Minutentakt dazwischenkommt. */
+    private var ansageOffen = false
+    private val arten = ArrayList<TextView>()
+    private lateinit var rolle: RecyclerView
     override val optionenFuer get() = halt
 
     override fun onCreate(b: Bundle?) {
@@ -457,7 +466,19 @@ class TafelActivity : Grundseite() {
         seite(halt.name + if (halt.ort.isEmpty()) "" else ", ${halt.ort}")
         liste = Liste(this, "Fahrt anzeigen") { i -> startActivity(FahrtActivity.absicht(this, abfahrten[i], halt)) }
         leer = text("Abfahrten werden geladen").apply { setPadding(dp(16), dp(6), dp(16), dp(10)) }
-        inhalt.addView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(leer); addView(liste(liste), LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f)) }, MATCH_PARENT, MATCH_PARENT)
+        ankunft = b?.getBoolean("ankunft") ?: false
+        if (ankunft) leer.text = "Ankünfte werden geladen"
+        rolle = liste(liste)
+        val wahl = LinearLayout(this).apply { setPadding(dp(12), 0, dp(12), dp(8)) }
+        listOf("Abfahrt", "Ankunft").forEachIndexed { i, n ->
+            val t = text(n, 19f, true).apply {
+                gravity = Gravity.CENTER; minHeight = dp(56); setTextColor(getColorStateList(R.color.reiter_schrift)); setBackgroundResource(R.drawable.reiter)
+                isClickable = true; isFocusable = true; setOnClickListener { umschalten(i == 1) }
+            }
+            arten += t; wahl.addView(t, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
+        }
+        inhalt.addView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(wahl); addView(leer); addView(rolle, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f)) }, MATCH_PARENT, MATCH_PARENT)
+        artZeigen()
         stern = knopf("", R.drawable.s_stern) { val ja = app.speicher.favoritUmschalten(halt); sternZeigen(); sagen(if (ja) "Als Favorit gemerkt." else "Aus den Favoriten entfernt.") }
         mehr = knopf("Spätere Fahrten", R.drawable.s_mehr) { seiten++; laden(mehr = true) }
         fun reihe(a: View, z: View) = unten.addView(LinearLayout(this).apply { addView(a, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { marginEnd = dp(4) }); addView(z, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = dp(4) }) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) })
@@ -467,30 +488,54 @@ class TafelActivity : Grundseite() {
     }
     private fun sternZeigen() { val ja = app.speicher.istFavorit(halt); stern.text = if (ja) "Favorit entfernen" else "Als Favorit merken"; stern.setCompoundDrawablesRelativeWithIntrinsicBounds(if (ja) R.drawable.s_stern else R.drawable.s_stern_leer, 0, 0, 0) }
     override fun optionenGeaendert() { seiten = 1; laden(ansagen = true) }
+    override fun onSaveInstanceState(b: Bundle) { b.putBoolean("ankunft", ankunft); super.onSaveInstanceState(b) }
+    /** Ankünfte gelten nur für den Moment: Wer die Seite verlässt, sieht danach wieder die Abfahrten. */
+    override fun onStop() { if (ankunft && !isChangingConfigurations) { umschalten(false, still = true); ansageOffen = true }; super.onStop() }
+    private fun artZeigen() {
+        arten.forEachIndexed { i, t -> t.isSelected = (i == 1) == ankunft }
+        rolle.setBackgroundColor(getColor(if (ankunft) R.color.ankunft_grund else R.color.grund))
+    }
+    private fun umschalten(an: Boolean, still: Boolean = false) {
+        if (an == ankunft) return
+        ankunft = an; seiten = 1; weiter = null; abfahrten = emptyList(); job?.cancel(); artZeigen(); zeigen(); stand("")
+        leer.text = if (an) "Ankünfte werden geladen" else "Abfahrten werden geladen"
+        if (!still) laden(ansagen = true) else ansageOffen = false
+    }
     override fun suchEnde() { laden() }
 
     private fun laden(ansagen: Boolean = false, mehr: Boolean = false) {
         job?.cancel()
+        if (ansagen) ansageOffen = true
         job = lifecycleScope.launch {
             val aus = app.speicher.aus(halt)
             try {
-                val vorher = abfahrten.size
-                if (mehr && weiter != null) { val t = Quelle.abfahrten(halt, aus, weiter); abfahrten = (abfahrten + t.abfahrten).distinctBy { it.fahrt to it.zeit.plan }; weiter = t.weiter }
-                else { val t = Quelle.abfahrten(halt, aus, n = 30 * seiten); abfahrten = t.abfahrten; weiter = t.weiter }
-                zeigen(); stand("Stand ${java.text.SimpleDateFormat("HH:mm", java.util.Locale.GERMANY).format(java.util.Date())} Uhr" + if (aus.isEmpty()) "" else ", Auswahl aktiv")
-                if (mehr) sagen("${abfahrten.size - vorher} weitere Fahrten.") else if (ansagen) sagen("Aktualisiert.")
+                val vorher = abfahrten.size; val art = ankunft
+                if (mehr && weiter != null) { val t = Quelle.abfahrten(halt, aus, weiter, ankunft = art); abfahrten = (abfahrten + t.abfahrten).distinctBy { it.fahrt to it.zeit.plan }; weiter = t.weiter }
+                else { val t = Quelle.abfahrten(halt, aus, n = 30 * seiten, ankunft = art); abfahrten = t.abfahrten; weiter = t.weiter }
+                zeigen(); stand((if (art) "Ankünfte, " else "Abfahrten, ") + "Stand ${java.text.SimpleDateFormat("HH:mm", java.util.Locale.GERMANY).format(java.util.Date())} Uhr" + if (aus.isEmpty()) "" else ", Auswahl aktiv")
+                if (mehr) sagen("${abfahrten.size - vorher} weitere Fahrten.") else if (ansageOffen) sagen((if (art) "Ankünfte." else "Abfahrten.") + if (abfahrten.isEmpty()) " ${leer.text}" else "")
+                ansageOffen = false
             } catch (e: IOException) {
+                if (abfahrten.isNotEmpty()) zeigen() // Die Minuten zählen auch ohne Netz weiter
                 if (abfahrten.isEmpty()) { leer.visibility = View.VISIBLE; leer.text = "Keine Verbindung zum Fahrplandienst." } else stand("Keine Verbindung, Anzeige ist nicht aktuell")
-                if (ansagen || mehr) sagen("Keine Verbindung zum Fahrplandienst.")
+                if (ansageOffen || mehr) sagen("Keine Verbindung zum Fahrplandienst.")
+                ansageOffen = false
             }
         }
     }
     private fun zeigen() {
-        leer.visibility = if (abfahrten.isEmpty()) View.VISIBLE else View.GONE; leer.text = "In nächster Zeit fährt hier nichts, oder die Auswahl der Verkehrsmittel ist zu eng."
+        leer.visibility = if (abfahrten.isEmpty()) View.VISIBLE else View.GONE
+        leer.text = "In nächster Zeit ${if (ankunft) "kommt hier nichts an" else "fährt hier nichts"}, oder die Auswahl der Verkehrsmittel ist zu eng."
         mehr.isEnabled = weiter != null
-        liste.submitList(abfahrten.map { a -> Zeile(a.fahrt + a.zeit.plan, Worte.zeile1(a), Worte.zeile2(a), Worte.gesprochen(a), if (a.ausfall || a.zeit.spaet > 0) R.color.spaet else R.color.schrift, a.hinweise.joinToString("\n")) })
+        val anzeige = app.speicher.zeitanzeige; val jetzt = java.time.Instant.now()
+        liste.submitList(abfahrten.map { a ->
+            val o = Worte.zeile1(a, anzeige, jetzt); val u = Worte.zeile2(a, ankunft)
+            // In der Zwischenablage steht immer die Uhrzeit, Minuten wären beim Lesen überholt
+            Zeile((if (ankunft) "an" else "ab") + a.fahrt + a.zeit.plan, o, u, Worte.gesprochen(a, ankunft, anzeige, jetzt),
+                if (a.ausfall || a.zeit.spaet > 0) R.color.spaet else if (ankunft) R.color.ankunft_schrift else R.color.schrift, a.hinweise.joinToString("\n"), Worte.zeile1(a) + "\n" + u, ankunft)
+        })
     }
-    override fun kopie() = "Abfahrten ${kopf.text}, ${java.text.SimpleDateFormat("d. MMMM yyyy, HH:mm", java.util.Locale.GERMANY).format(java.util.Date())} Uhr\n\n" + liste.currentList.joinToString("\n\n") { it.kopie + if (it.warnung.isEmpty()) "" else "\nHinweis: ${it.warnung}" }
+    override fun kopie() = "${if (ankunft) "Ankünfte" else "Abfahrten"} ${kopf.text}, ${java.text.SimpleDateFormat("d. MMMM yyyy, HH:mm", java.util.Locale.GERMANY).format(java.util.Date())} Uhr\n\n" + liste.currentList.joinToString("\n\n") { it.kopie + if (it.warnung.isEmpty()) "" else "\nHinweis: ${it.warnung}" }
 
     companion object { fun absicht(c: Context, h: Halt) = Intent(c, TafelActivity::class.java).putExtra("halt", h.json().toString()) }
 }
