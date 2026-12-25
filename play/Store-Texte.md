@@ -8,7 +8,9 @@ Welcher Bus fährt gleich, und hat der Zug Verspätung? Die Abfahrtstafel zeigt 
 
 Abfahrten: Uhrzeit, Gleis, Linie und Ziel in zwei Zeilen, dazu Verspätungen, Ausfälle und Störungsmeldungen, soweit der Betreiber sie liefert. Bis 90 Minuten im Voraus steht dabei, wie lange es noch dauert.
 
-Ankünfte: Ein Schalter zeigt, was gerade ankommt und woher. So erscheinen auch Fahrten, die an der Haltestelle enden. Die Ankünfte sind gelb gekennzeichnet.
+Ankünfte: Ein Schalter zeigt, was gerade ankommt und woher. So erscheinen auch Fahrten, die an der Haltestelle enden. Wie bei den Aushängen am Bahnhof sind Abfahrten gelb und Ankünfte weiß.
+
+Filter: An größeren Haltestellen lassen sich Linien und Gleise auswählen, zum Beispiel nur Gleis 4 oder alles außer Linie 7. Bei Favoriten bleibt die Auswahl gespeichert, eine Schaltfläche schaltet sie wieder aus. Nicht jeder Betreiber nennt Gleise.
 
 Fahrt: Antippen einer Linie zeigt alle Halte. Jeder Halt führt zu seinen eigenen Abfahrten.
 
@@ -24,7 +26,7 @@ Kostenlos, ohne Werbung, ohne Konto. Der Quelltext ist offen.
 
 Die Daten stammen von Transitous, einem freien Gemeinschaftsprojekt mit den offenen Daten der Verkehrsunternehmen, und von OpenStreetMap. Alle Angaben ohne Gewähr. Die App ist unabhängig und gehört zu keinem Verkehrsunternehmen.
 
-Angaben im Formular: Kategorie Karten und Navigation. Kontakt merkst.de@gmail.com, https://merkst.de. Keine Werbung, keine Käufe. Datensicherheit: genauer Standort (auf etwa 100 Meter gerundet) und Suchbegriffe gehen verschlüsselt an Transitous, nur für die Funktion der App. Ab 18 Jahren als Zielgruppe, nicht an Kinder gerichtet.
+Angaben im Formular: Kategorie Karten und Navigation. Kontakt apps@merkst.de, https://merkst.de. Keine Werbung, keine Käufe. Datensicherheit: genauer Standort (auf etwa 100 Meter gerundet) und Suchbegriffe gehen verschlüsselt an Transitous, nur für die Funktion der App. Ab 18 Jahren als Zielgruppe, nicht an Kinder gerichtet.
 
 # Englischer Eintrag (en-US), noch nicht bei Google eingetragen
 
@@ -38,7 +40,9 @@ Which bus leaves next, and is the train late? Abfahrtstafel shows the ten closes
 
 Departures: Time, platform, line and destination in two lines, plus delays, cancellations and service notices where the operator provides them. Up to 90 minutes ahead, it also shows the time remaining.
 
-Arrivals: A switch shows what is arriving and where it comes from, including trips that end at the stop. Arrivals are marked in yellow.
+Arrivals: A switch shows what is arriving and where it comes from, including trips that end at the stop. As on the posters at German stations, departures are yellow and arrivals are white.
+
+Filters: At larger stops, choose lines and platforms, for example only platform 4 or everything except line 7. For favourites the choice is saved, and one button turns it off again. Not every operator names platforms.
 
 Trip: Tap a line to see all its stops. Each stop leads to its own departures.
 

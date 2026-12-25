@@ -11,8 +11,8 @@
     <color name="akzent">#8DB6FF</color>
     <color name="spaet">#FFB4A9</color>
     <color name="puenktlich">#7DDC9A</color>
-    <color name="ankunft_schrift">#FFF3A6</color>
-    <color name="ankunft_grund">#101A30</color>
-    <color name="ankunft_flaeche">#18243F</color>
+    <color name="gelb_schrift">#FFF3A6</color>
+    <color name="gelb_grund">#101A30</color>
+    <color name="gelb_flaeche">#18243F</color>
     <color name="ring">#F4A900</color>
 </resources>

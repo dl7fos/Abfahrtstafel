@@ -72,7 +72,7 @@ class AbfahrtTest {
         val l = Quelle.umgebung(50.70612, 8.69812)
         assertEquals(10, l.size); assertEquals("Fronhausen Bahnhof Westseite", l[0].first.name); assertEquals(l.sortedBy { it.second }, l); assertEquals(10, l.map { it.first.name }.toSet().size)
         assertEquals("Erst eng, dann weiter, und nicht mehr als nötig", 2, anfragen.size)
-        assertTrue("Kennung mit Kontakt", anfragen.all { "Abfahrtstafel/" in it && "merkst.de@gmail.com" in it }); assertFalse("Genauer Standort bleibt hier", anfragen.any { "50.70612" in it || "8.69812" in it })
+        assertTrue("Kennung mit Kontakt", anfragen.all { "Abfahrtstafel/" in it && "apps@merkst.de" in it }); assertFalse("Genauer Standort bleibt hier", anfragen.any { "50.70612" in it || "8.69812" in it })
         assertTrue(l.first { it.first.name == "Fronhausen Bahnhof" }.first.mittel.containsAll(setOf(Mittel.REGIO)))
     }
     @Test fun tafelLesen() {
@@ -108,8 +108,8 @@ class AbfahrtTest {
         if (System.getenv("LIVE") == null) return@runBlocking
         Quelle.basis = "https://api.transitous.org"; val f = File("/tmp/live.txt"); f.writeText("")
         for ((la, lo) in listOf(50.7061 to 8.6981, 52.5251 to 13.3694, 54.18 to 7.89)) f.appendText(Quelle.umgebung(la, lo).joinToString("\n", postfix = "\n\n") { "${it.first.name}, ${Worte.entfernung(it.second)}, ${Worte.mittel(it.first)}" })
-        for (n in listOf("Frankfurt Hauptbahnhof", "Hannover Kröpcke", "Jena Paradies")) {
-            val h = Quelle.suchen(n, setOf("DE"), 50.7 to 8.7).first(); val t = Quelle.abfahrten(h, emptySet(), n = 8); f.appendText("${h.name}\n" + t.abfahrten.joinToString("\n", postfix = "\n") { Worte.gesprochen(it) })
+        for (n in listOf("Frankfurt Hauptbahnhof", "Hannover Kröpcke", "Jena Paradies", "Marburg Hauptbahnhof", "Berlin Hauptbahnhof")) {
+            val h = Quelle.suchen(n, setOf("DE"), 50.7 to 8.7).first(); val t = Quelle.abfahrten(h, emptySet(), n = 8); val b = Quelle.abfahrten(h, emptySet(), n = 120).abfahrten; f.appendText(h.name + "\n" + Art.entries.joinToString("\n", postfix = "\n") { x -> x.ordnen(b.flatMap { x.werte(it) }).joinToString(" | ") { x.text(it) } } + t.abfahrten.joinToString("\n", postfix = "\n") { Worte.gesprochen(it) })
             val x = Quelle.fahrt(t.abfahrten[0].fahrt); f.appendText("  ${x.linie}, ${x.betreiber}, ${x.stationen.size} Halte, " + Worte.haltGesprochen(x.stationen.last(), x.mittel, x.echtzeit, false, true) + "\n\n")
         }
     }
@@ -237,10 +237,10 @@ class AbfahrtTest {
             fun merken(x: android.app.Activity) { gesehen += sichtbar(x).flatMap { listOfNotNull((it as? TextView)?.text?.toString(), it.contentDescription?.toString()) } }
             merken(a); knopf(a, "Settings").performClick(); bild(a, "en_einstellungen"); merken(a)
             knopf(a, "Instructions").performClick(); val anl = shadowOf(ShadowAlertDialog.getLatestAlertDialog()).message.toString(); assertTrue(anl, "Hold it to go straight to the stop selection" in anl && "Arrivals" in anl); a.finish()
-            val s = Robolectric.buildActivity(TafelActivity::class.java, TafelActivity.absicht(c, marburg)).setup().get(); warten { legen(s); karten(s).size >= 2 }; assertTrue("language=en" in anfragen.last()); bild(s, "en_tafel"); merken(s); assertTrue(karten(s).any { " to " in it.contentDescription })
+            val s = Robolectric.buildActivity(TafelActivity::class.java, TafelActivity.absicht(c, marburg)).setup().get(); warten { legen(s); karten(s).size >= 2 }; assertTrue("language=en" in anfragen.last()); bild(s, "en_tafel"); val vorher = ShadowAlertDialog.getShownDialogs().size; knopf(s, "Filter: All platforms").performClick(); warten { ShadowAlertDialog.getShownDialogs().size > vorher }; schalterliste().let { (d, l) -> gesehen += l.map { it.text.toString() }; l[0].performClick(); l[2].performClick(); d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick() }; warten { legen(s); karten(s).isNotEmpty() }; knopf(s, "Filter: All lines").performClick(); shadowOf(Looper.getMainLooper()).idle(); schalterliste().let { (d, l) -> gesehen += l.map { it.text.toString() }; l[1].performClick(); d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick() }; warten { legen(s); karten(s).isNotEmpty() }; bild(s, "en_filter"); merken(s); knopf(s, "Turn line filter off").performClick(); knopf(s, "Turn platform filter off").performClick(); warten { legen(s); karten(s).size >= 2 }; merken(s); assertTrue(karten(s).any { " to " in it.contentDescription })
             knopf(s, "Arrivals").performClick(); warten { legen(s); karten(s).any { " from " in it.contentDescription } }; bild(s, "en_ankunft"); merken(s)
             karten(s)[0].performClick(); val f = Robolectric.buildActivity(FahrtActivity::class.java, shadowOf(s).nextStartedActivity).setup().get(); warten { legen(f); karten(f).size >= 2 }; bild(f, "en_fahrt"); merken(f); s.finish(); f.finish()
-            assertEquals(emptyList<String>(), gesehen.filter { Regex("\\b(Gleis|Steig|nach|aus|Uhr|Stand|Abfahrten|Ankunft|Zurück|später|pünktlich|Meter|Bus und|Haltestelle|Minuten|für|und)\\b").containsMatchIn(it) })
+            assertEquals(emptyList<String>(), gesehen.filter { Regex("\\b(Gleis|Gleise|Linie|Linien|Ohne|Steig|nach|aus|Uhr|Stand|Abfahrten|Ankunft|Zurück|später|pünktlich|Meter|Bus und|Haltestelle|Minuten|für|und)\\b").containsMatchIn(it) })
         } finally { RuntimeEnvironment.setQualifiers("de-rDE"); c.app.onConfigurationChanged(c.resources.configuration) }
     }
     @Test fun minutenInBeidenAnsichten() {
@@ -249,6 +249,53 @@ class AbfahrtTest {
         fun zeigt() = karten(s).map { it.contentDescription.toString() }.also { println(it.take(3)) }
         assertTrue("Abfahrt", zeigt().all { " Minute" in it || " Stunde" in it }); knopf(s, "Ankunft").performClick(); warten { legen(s); karten(s).any { " aus " in it.contentDescription } }
         assertTrue("Ankunft", zeigt().all { " Minute" in it || " Stunde" in it }); s.finish()
+    }
+    @Test fun filterLogik() {
+        fun a(linie: String, m: Mittel, gleis: String?, plan: String? = null) = Abfahrt("x", linie, "Z", m, Zeit(Instant.EPOCH, Instant.EPOCH, ZoneId.of("UTC")), gleis, plan, false, false, emptyList())
+        val g = Art.GLEIS; val l = Art.LINIE
+        assertEquals(setOf("g4"), g.werte(a("RE", Mittel.REGIO, "4 A-C"))); assertEquals(setOf("g4"), g.werte(a("RE", Mittel.REGIO, "4 D"))); assertEquals(setOf("g5", "g4"), g.werte(a("RE", Mittel.REGIO, "5", "4"))); assertEquals(setOf("s4"), g.werte(a("7", Mittel.BUS, "4"))); assertEquals(setOf("sPos. 5"), g.werte(a("7", Mittel.TRAM, "Pos. 5"))); assertEquals(setOf(Art.OHNE), g.werte(a("RE", Mittel.REGIO, null)))
+        assertEquals(setOf("ICE"), l.werte(a("ICE 1577", Mittel.FERN, null))); assertEquals(setOf("RE30"), l.werte(a("RE30", Mittel.REGIO, null)))
+        assertEquals(listOf("g1", "g4", "g12", "sA1", "sB2", "-"), g.ordnen(listOf("-", "sB2", "g12", "sA1", "g4", "g1"))); assertEquals(listOf("RB9", "RE30", "2", "10"), l.ordnen(listOf("10", "RE30", "2", "RB9")))
+        val nur = Filter(true, setOf("g4")); assertTrue("Verlegter Zug bleibt sichtbar", nur.zeigt(setOf("g5", "g4"))); assertFalse(nur.zeigt(setOf("g5"))); assertFalse(nur.zeigt(setOf(Art.OHNE)))
+        val ohne = Filter(false, setOf("g4")); assertFalse(ohne.zeigt(setOf("g4"))); assertTrue(ohne.zeigt(setOf("g5"))); assertTrue("Neue Gleise bleiben sichtbar", ohne.zeigt(setOf("g99"))); assertTrue(Filter.ALLES.zeigt(setOf("g4")))
+        assertEquals(nur, Filter.aus(nur.text())); assertTrue(Mittel.BUS in nur.unnoetig() && Mittel.REGIO !in nur.unnoetig()); assertTrue(ohne.unnoetig().isEmpty()); assertTrue(Filter(true, setOf("g4", "s4")).unnoetig().isEmpty()); assertTrue(Filter(true, setOf(Art.OHNE)).unnoetig().isEmpty())
+        assertEquals("Nur Gleis 4", Worte.filter(g, nur)); assertEquals("Ohne Gleis 4", Worte.filter(g, ohne)); assertEquals("Nur 3 Linien", Worte.filter(l, Filter(true, setOf("1", "2", "3")))); assertEquals("Nur Linie 7, Nur Gleis 4", Worte.filter(linkedMapOf(l to Filter(true, setOf("7")), g to nur)))
+    }
+    private fun schalterliste(): Pair<android.app.AlertDialog, List<androidx.appcompat.widget.SwitchCompat>> = ShadowAlertDialog.getLatestAlertDialog().let { d -> d to alle(d.window!!.decorView).filterIsInstance<androidx.appcompat.widget.SwitchCompat>() }
+    @Test fun filterInDerTafel() {
+        val sp = c.app.speicher; if (!sp.istFavorit(marburg)) sp.favoritUmschalten(marburg)
+        val a = Robolectric.buildActivity(TafelActivity::class.java, TafelActivity.absicht(c, marburg)).setup().get(); warten { legen(a); karten(a).size >= 4 }
+        val alle0 = Quelle.tafel(JSONObject(datei("tafel.json"))).abfahrten
+        fun oeffnen(t: String) { val n = ShadowAlertDialog.getShownDialogs().size; knopf(a, t).performClick(); warten { ShadowAlertDialog.getShownDialogs().size > n } }
+        fun fertig(d: android.app.AlertDialog, k: Int = android.app.AlertDialog.BUTTON_POSITIVE) { d.getButton(k).performClick(); shadowOf(Looper.getMainLooper()).idle() }
+        // Alle aus, dann nur einen Steig ein
+        oeffnen("Filter: Alle Gleise"); schalterliste().let { (d, s) ->
+            assertEquals("Alle Gleise", s[0].text.toString()); assertEquals(listOf("Gleis 5", "Steig A1"), s.drop(1).take(2).map { it.text.toString() }); assertEquals("Gleis unbekannt", s.last().text.toString()); assertTrue(s.all { it.isChecked })
+            s[0].performClick(); assertTrue(s.none { it.isChecked }); s.first { it.text == "Steig B4" }.performClick(); assertFalse(s[0].isChecked); fertig(d) }
+        warten { legen(a); karten(a).isNotEmpty() }; assertTrue(karten(a).all { "Steig B4" in it.contentDescription }); assertTrue("Bahn wird nicht abgefragt", anfragen.last().let { "mode=" in it && "REGIONAL_RAIL" !in it && "BUS" in it })
+        knopf(a, "Filter: Nur Steig B4"); assertEquals(Filter(true, setOf("sB4")), sp.filter(marburg, Art.GLEIS)); assertTrue(sichtbar(a).any { "unbekanntem Gleis" in ((it as? TextView)?.text ?: "") }); bild(a, "filter_gleis")
+        knopf(a, "Kopieren").performClick(); assertTrue(", Nur Steig B4, " in c.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text)
+        // Der Favorit merkt sich den Filter
+        val b = Robolectric.buildActivity(TafelActivity::class.java, TafelActivity.absicht(c, marburg)).setup().get(); warten { legen(b); karten(b).isNotEmpty() }; assertTrue(karten(b).all { "Steig B4" in it.contentDescription }); b.finish()
+        // Ausschalter neben dem Filter
+        knopf(a, "Gleisfilter ausschalten").performClick(); warten { legen(a); karten(a).any { "Steig B4" !in it.contentDescription } }; assertEquals(Filter.ALLES, sp.filter(marburg, Art.GLEIS)); assertTrue(sichtbar(a).none { it.contentDescription == "Gleisfilter ausschalten" })
+        // Einzelne Linie aussortieren
+        val weg = alle0[0].linie; val name = Art.LINIE.text(weg)
+        oeffnen("Filter: Alle Linien"); schalterliste().let { (d, s) -> s.first { it.text == name }.performClick(); assertFalse(s[0].isChecked); assertEquals(s.size - 2, s.count { it.isChecked }); bildDialog(d, "filter_linien"); fertig(d) }
+        warten { legen(a); karten(a).isNotEmpty() }; knopf(a, "Filter: Ohne $name"); assertEquals(Filter(false, setOf(weg)), sp.filter(marburg, Art.LINIE)); assertTrue(karten(a).none { ", $weg nach " in it.contentDescription })
+        // Halten wählt nur einen Eintrag, Zurücksetzen alle
+        oeffnen("Filter: Ohne $name"); schalterliste().let { (d, s) -> assertFalse(s.first { it.text == name }.isChecked); s[2].performLongClick(); assertEquals(1, s.count { it.isChecked }); fertig(d) }; assertTrue(sp.filter(marburg, Art.LINIE).let { it.nur && it.werte.size == 1 })
+        warten { legen(a); karten(a).isNotEmpty() }; oeffnen("Filter: " + Worte.filter(Art.LINIE, sp.filter(marburg, Art.LINIE))); schalterliste().let { (d, _) -> fertig(d, android.app.AlertDialog.BUTTON_NEUTRAL) }; assertEquals(Filter.ALLES, sp.filter(marburg, Art.LINIE))
+        // Alles aus ist kein Filter
+        warten { legen(a); karten(a).isNotEmpty() }; oeffnen("Filter: Alle Gleise"); schalterliste().let { (d, s) -> s[0].performClick(); fertig(d) }; assertEquals(Filter.ALLES, sp.filter(marburg, Art.GLEIS))
+        // Mit dem Favoriten geht auch sein Filter
+        sp.filter(marburg, Art.GLEIS, Filter(true, setOf("g4"))); sp.favoritUmschalten(marburg); assertEquals(Filter.ALLES, sp.filter(marburg, Art.GLEIS)); a.finish()
+    }
+    private fun bildDialog(d: android.app.AlertDialog, n: String) { val o = System.getenv("BILDER") ?: return; val v = d.window!!.decorView; v.measure(View.MeasureSpec.makeMeasureSpec(760, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1500, View.MeasureSpec.AT_MOST)); v.layout(0, 0, v.measuredWidth, v.measuredHeight); val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b)); File(o, "$n.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+    /** Der äußere Rahmen fängt nur den Tastaturfokus ab. Für TalkBack darf er nicht zählen, sonst steht die Überschrift zweimal in der Wischfolge. */
+    @Test fun rahmenOhneTalkBack() {
+        standort(); val a = Robolectric.buildActivity(MainActivity::class.java).setup().get(); warten { legen(a); karten(a).isNotEmpty() }
+        assertTrue(sichtbar(a).filter { it is ViewGroup && it !is RecyclerView && it.isFocusable && it.isImportantForAccessibility && it.contentDescription == null }.toString(), sichtbar(a).none { it is ViewGroup && it !is RecyclerView && it !is android.widget.ScrollView && it.isFocusable && it.isImportantForAccessibility && it.contentDescription == null }); a.finish()
     }
     @Test fun hell() { hauptseite("_hell"); c.app.speicher.favoritUmschalten(marburg); unterseiten("_hell") }
     @Test fun dunkel() { RuntimeEnvironment.setQualifiers("+night"); c.app.speicher.ansicht = "dunkel"; c.app.ansichtAnwenden(); hauptseite("_dunkel"); c.app.speicher.favoritUmschalten(marburg); unterseiten("_dunkel") }

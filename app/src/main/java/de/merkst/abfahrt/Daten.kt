@@ -53,6 +53,44 @@ data class Zeit(val plan: Instant, val ist: Instant, val zone: ZoneId) {
 }
 
 data class Abfahrt(val fahrt: String, val linie: String, val ziel: String, val mittel: Mittel, val zeit: Zeit, val gleis: String?, val planGleis: String?, val echtzeit: Boolean, val ausfall: Boolean, val hinweise: List<String>, val von: String = "")
+/**
+ * Die beiden Filter der Tafel. Werte sind kurze Kennungen: bei Linien der Name, bei Gleisen „g4“, bei Bus und Tram „s4“, denn Steig 4 ist nicht Gleis 4.
+ */
+enum class Art {
+    LINIE {
+        /** Fernzüge haben je Fahrt eine eigene Nummer, „ICE 1577“ zählt deshalb als ICE. */
+        override fun werte(a: Abfahrt) = setOf(if (a.mittel == Mittel.FERN) a.linie.replace(Regex("^([A-Z]+) \\d+$"), "$1") else a.linie)
+        override fun text(w: String) = if (w[0].isDigit()) tr("Linie {0}", w) else w
+        override fun ordnen(l: Collection<String>) = l.distinct().sortedWith(compareBy({ it[0].isDigit() }, { it.takeWhile { c -> !c.isDigit() } }, { zahl(it) }, { it }))
+    },
+    GLEIS {
+        /** Das aktuelle und das geplante Gleis: Wer auf Gleis 4 wartet, soll auch den Zug sehen, der heute auf Gleis 5 fährt. Abschnitte wie „4 A-C“ gehören zum selben Gleis. */
+        override fun werte(a: Abfahrt) = listOfNotNull(a.gleis, a.planGleis).map { (if (a.mittel in SCHIENE) "g" else "s") + it.trim().replace(Regex("(?<=\\d) [A-Z]([-, ]+[A-Z])*$"), "") }.toSet().ifEmpty { setOf(OHNE) }
+        override fun text(w: String) = if (w == OHNE) tr("Gleis unbekannt") else if (w[0] == 'g') tr("Gleis {0}", w.drop(1)) else tr("Steig {0}", w.drop(1))
+        override fun ordnen(l: Collection<String>) = l.distinct().sortedWith(compareBy({ it == OHNE }, { it.takeWhile { c -> !c.isDigit() } }, { zahl(it) }, { it }))
+    };
+    abstract fun werte(a: Abfahrt): Set<String>
+    abstract fun text(w: String): String
+    abstract fun ordnen(l: Collection<String>): List<String>
+    protected fun zahl(t: String) = Regex("\\d+").find(t)?.value?.toLongOrNull() ?: -1
+    companion object {
+        /** Steht für alle Fahrten, zu denen der Betreiber kein Gleis nennt. */
+        const val OHNE = "-"
+        val SCHIENE = setOf(Mittel.FERN, Mittel.REGIO, Mittel.SBAHN, Mittel.UBAHN)
+    }
+}
+/** Mit [nur] erscheint allein, was in [werte] steht, sonst alles außer diesen Werten. So bleiben beim Aussortieren neue Linien und Gleise sichtbar. */
+data class Filter(val nur: Boolean, val werte: Set<String>) {
+    val aktiv get() = werte.isNotEmpty()
+    fun zeigt(w: Set<String>) = !aktiv || if (nur) w.any { it in werte } else !werte.containsAll(w)
+    fun text(): String = JSONObject().put("nur", nur).put("werte", JSONArray(werte.toList())).toString()
+    /** Verkehrsmittel, die bei dieser Gleiswahl keine Rolle spielen und nicht abgefragt werden müssen. */
+    fun unnoetig(): Set<Mittel> = if (!nur) emptySet() else (werte - Art.OHNE).map { it[0] }.toSet().let { if (it.size != 1) emptySet() else if (it.single() == 'g') Mittel.entries.toSet() - Art.SCHIENE else Art.SCHIENE }
+    companion object {
+        val ALLES = Filter(false, emptySet())
+        fun aus(t: String?) = if (t == null) ALLES else JSONObject(t).let { Filter(it.getBoolean("nur"), it.optJSONArray("werte").texte().toSet()) }
+    }
+}
 data class Tafel(val name: String, val abfahrten: List<Abfahrt>, val weiter: String?)
 data class Station(val halt: Halt, val an: Zeit?, val ab: Zeit?, val gleis: String?, val planGleis: String?, val ausfall: Boolean)
 data class Fahrt(val mittel: Mittel, val linie: String, val ziel: String, val betreiber: String, val echtzeit: Boolean, val stationen: List<Station>, val hinweise: List<String>)
@@ -70,7 +108,7 @@ private fun String.ohneRaute() = removePrefix("#").substringBefore("/")
  */
 object Quelle {
     var basis = "https://api.transitous.org" // im Test ein lokaler Server
-    private val KENNUNG = "Abfahrtstafel/${BuildConfig.VERSION_NAME} (Android; https://merkst.de; merkst.de@gmail.com)"
+    private val KENNUNG = "Abfahrtstafel/${BuildConfig.VERSION_NAME} (Android; https://merkst.de; apps@merkst.de)"
 
     private suspend fun holen(pfad: String, vararg a: Pair<String, String?>): String = withContext(Dispatchers.IO) {
         val v = URL(basis + pfad + a.filter { it.second != null }.joinToString("&", "?") { (k, w) -> "$k=" + URLEncoder.encode(w, "UTF-8") }).openConnection() as HttpURLConnection
@@ -128,6 +166,7 @@ object Quelle {
     private class Unbekannt(code: Int) : IOException("Status $code")
     private suspend fun abfahrten(halt: String, aus: Set<Mittel>, weiter: String?, n: Int, ankunft: Boolean): Tafel {
         val an = Mittel.entries - aus
+        if (an.isEmpty()) return Tafel("", emptyList(), null)
         val t = holen("/api/v6/stoptimes", "stopId" to halt, "n" to "$n", "language" to Sprache.kurz, "pageCursor" to weiter,
             "arriveBy" to if (ankunft) "true" else null, "direction" to if (ankunft && weiter == null) "LATER" else null, "mode" to if (aus.isEmpty()) null else an.flatMap { it.kennungen.toList() }.joinToString(","))
         return deuten { tafel(JSONObject(t), ankunft) }
@@ -163,7 +202,13 @@ object Quelle {
 object Worte {
     private fun minuten(n: Int) = if (n == 1) tr("1 Minute") else tr("{0} Minuten", n)
     /** Steht schon „Steig“ oder ein Buchstabe im Namen, passt „Gleis“ nicht. */
-    fun gleis(g: String, m: Mittel) = if (m in setOf(Mittel.FERN, Mittel.REGIO, Mittel.SBAHN, Mittel.UBAHN)) tr("Gleis {0}", g) else tr("Steig {0}", g)
+    fun gleis(g: String, m: Mittel) = if (m in Art.SCHIENE) tr("Gleis {0}", g) else tr("Steig {0}", g)
+    /** „Nur Gleis 4“, „Ohne Linie 7“ oder bei mehr als zwei Einträgen die Anzahl */
+    fun filter(a: Art, f: Filter): String {
+        val t = a.ordnen(f.werte).joinToString(", ") { a.text(it) }; val n = f.werte.size
+        return if (n < 3) (if (f.nur) tr("Nur {0}", t) else tr("Ohne {0}", t)) else if (a == Art.LINIE) (if (f.nur) tr("Nur {0} Linien", n) else tr("Ohne {0} Linien", n)) else (if (f.nur) tr("Nur {0} Gleise", n) else tr("Ohne {0} Gleise", n))
+    }
+    fun filter(m: Map<Art, Filter>) = m.filter { it.value.aktiv }.map { filter(it.key, it.value) }.joinToString(", ")
     /** Kurz für das Auge: „+3“, „pünktlich“ oder nichts, wenn keine Echtzeit vorliegt. */
     fun lage(z: Zeit, echtzeit: Boolean, ausfall: Boolean) = when { ausfall -> tr("fällt aus"); z.spaet > 0 -> "+${z.spaet}"; z.spaet < 0 -> "${z.spaet}"; echtzeit -> tr("pünktlich"); else -> "" }
     fun lageLang(z: Zeit, echtzeit: Boolean, ausfall: Boolean) = when { ausfall -> tr("fällt aus"); z.spaet > 0 -> tr("{0} später, geplant {1}", minuten(z.spaet), z.uhr(z.plan)); z.spaet < 0 -> tr("{0} früher, geplant {1}", minuten(-z.spaet), z.uhr(z.plan)); echtzeit -> tr("pünktlich"); else -> "" }
@@ -220,6 +265,7 @@ class Speicher(c: Context) {
     fun favoritUmschalten(h: Halt): Boolean {
         val l = favoriten(); val drin = l.any { it.schluessel == h.schluessel }
         p.edit().putString("favoriten", JSONArray((if (drin) l.filter { it.schluessel != h.schluessel } else l + h).map { it.json() }).toString()).apply()
+        if (drin) Art.entries.forEach { filter(h, it, Filter.ALLES) }
         return !drin
     }
     /** Schiebt einen Favoriten an den Platz [ziel], gezählt ab 0. Liefert den neuen Platz. */
@@ -229,6 +275,10 @@ class Speicher(c: Context) {
         p.edit().putString("favoriten", JSONArray(l.map { it.json() }).toString()).apply()
         return z
     }
+
+    /** Gemerkter Filter eines Favoriten. */
+    fun filter(h: Halt, a: Art) = Filter.aus(p.getString("filter:$a:${h.schluessel}", null))
+    fun filter(h: Halt, a: Art, f: Filter) = p.edit().apply { val k = "filter:$a:${h.schluessel}"; if (f.aktiv) putString(k, f.text()) else remove(k) }.apply()
 
     /** Abgewählte Verkehrsmittel. Mit [halt] die Auswahl für diesen Halt, sonst oder solange dort nichts gewählt ist, die allgemeine. */
     fun aus(halt: Halt? = null): Set<Mittel> = (halt?.let { p.getStringSet("aus:${it.schluessel}", null) } ?: p.getStringSet("aus", null)).orEmpty().mapNotNull { n -> Mittel.entries.firstOrNull { it.name == n } }.toSet()
