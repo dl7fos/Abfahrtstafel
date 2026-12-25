@@ -167,10 +167,12 @@ object Worte {
     /** Kurz für das Auge: „+3“, „pünktlich“ oder nichts, wenn keine Echtzeit vorliegt. */
     fun lage(z: Zeit, echtzeit: Boolean, ausfall: Boolean) = when { ausfall -> tr("fällt aus"); z.spaet > 0 -> "+${z.spaet}"; z.spaet < 0 -> "${z.spaet}"; echtzeit -> tr("pünktlich"); else -> "" }
     fun lageLang(z: Zeit, echtzeit: Boolean, ausfall: Boolean) = when { ausfall -> tr("fällt aus"); z.spaet > 0 -> tr("{0} später, geplant {1}", minuten(z.spaet), z.uhr(z.plan)); z.spaet < 0 -> tr("{0} früher, geplant {1}", minuten(-z.spaet), z.uhr(z.plan)); echtzeit -> tr("pünktlich"); else -> "" }
-    /** Tag, falls die Fahrt nicht heute ist: in Worten, wenn es einer der Nachbartage ist, sonst als Datum. */
+    /** Tag, falls die Fahrt nicht heute ist: in Worten, wenn es einer der Nachbartage ist, sonst als Wochentag, ab einer Woche mit Datum. */
     fun tag(z: Zeit, heute: LocalDate = LocalDate.now(z.zone)): String = z.ist.atZone(z.zone).toLocalDate().let { d -> when (d) {
         heute -> ""; heute.plusDays(1) -> tr("morgen"); heute.plusDays(2) -> tr("übermorgen"); heute.minusDays(1) -> tr("gestern")
-        else -> DateTimeFormatter.ofPattern(if (Sprache.englisch) "EEEE, d MMMM" else "EEEE, d. MMMM", Sprache.ort).format(d)
+        // Innerhalb einer Woche ist der Wochentag eindeutig
+        in heute..heute.plusDays(6) -> DateTimeFormatter.ofPattern("EEEE", Sprache.ort).format(d)
+        else -> DateTimeFormatter.ofPattern(if (Sprache.englisch) "EEEE, d MMM" else "EEEE, dd.MM.", Sprache.ort).format(d)
     } }
 
     /** Minuten bis [z], gerechnet wie beim Blick auf die Uhr, also in vollen Minuten. */

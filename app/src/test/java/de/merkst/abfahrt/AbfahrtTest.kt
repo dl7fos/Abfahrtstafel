@@ -90,7 +90,7 @@ class AbfahrtTest {
         val heute = LocalDate.of(2026, 12, 23)
         assertEquals("3 Minuten später, geplant 10:35", Worte.lageLang(a(3).zeit, true, false)); assertEquals("1 Minute später, geplant 10:35", Worte.lageLang(a(1).zeit, true, false)); assertEquals("fällt aus", Worte.lageLang(a(3).zeit, true, true)); assertEquals("pünktlich", Worte.lageLang(a(0).zeit, true, false)); assertEquals("", Worte.lageLang(a(0).zeit, false, false))
         assertTrue(Worte.zeile1(a(3)), Worte.zeile1(a(3)).endsWith("10:38  +3  Gleis 5 statt 4")); assertTrue("Steig B4" in Worte.zeile1(a(0, "B4", "B4", m = Mittel.BUS)))
-        assertEquals("", Worte.tag(a(0).zeit, heute)); assertEquals("morgen", Worte.tag(a(0).zeit, heute.minusDays(1))); assertEquals("Mittwoch, 23. Dezember", Worte.tag(a(0).zeit, heute.minusDays(4)))
+        assertEquals("", Worte.tag(a(0).zeit, heute)); assertEquals("morgen", Worte.tag(a(0).zeit, heute.minusDays(1))); assertEquals("Mittwoch", Worte.tag(a(0).zeit, heute.minusDays(4)))
         assertEquals("80 Meter", Worte.entfernung(83)); assertEquals("1,4 Kilometer", Worte.entfernung(1420))
     }
     @Test fun auswahlJeHalt() = runBlocking {
@@ -193,7 +193,7 @@ class AbfahrtTest {
         fun w(min: Long, kurz: Boolean = false) = Worte.wann(a(min).zeit, kurz, jetzt)
         assertEquals("10:25, in 25 Minuten", w(25)); assertEquals("10:25  in 25 Min.", w(25, true)); assertEquals("10:01, in 1 Minute", w(1)); assertEquals("10:00, jetzt", w(0)); assertEquals("11:00, in 1 Stunde", w(60))
         assertEquals("11:25  in 1 Std. 25 Min.", w(85, true)); assertEquals("12:00, in 2 Stunden", w(120)); assertEquals("12:01", w(121)); assertEquals("09:59", w(-1))
-        assertEquals("morgen, 10:00", w(1440)); assertEquals("übermorgen  10:00", w(2880, true)); assertEquals("gestern, 10:00", w(-1440)); assertEquals("Samstag, 26. Dezember, 10:00", w(4320))
+        assertEquals("morgen, 10:00", w(1440)); assertEquals("übermorgen  10:00", w(2880, true)); assertEquals("gestern, 10:00", w(-1440)); assertEquals("Samstag, 10:00", w(4320)); assertEquals("Dienstag, 10:00", w(6 * 1440)); assertEquals("Mittwoch, 30.12., 10:00", w(7 * 1440))
         val spaet = Zeit(Instant.parse("2026-12-23T23:05:00Z"), Instant.parse("2026-12-23T23:05:00Z"), z); assertEquals("Über Mitternacht ohne Tag", "00:05, in 10 Minuten", Worte.wann(spaet, false, Instant.parse("2026-12-23T22:55:00Z")))
         assertEquals("RE30  aus Kassel", Worte.zeile2(a(5), true)); assertTrue("RE30 aus Kassel" in Worte.gesprochen(a(5), true)); assertTrue("RE30 nach Frankfurt" in Worte.gesprochen(a(5)))
     }
