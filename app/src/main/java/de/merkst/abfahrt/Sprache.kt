@@ -62,7 +62,7 @@ val ENGLISCH = mapOf(
     "Verschieben" to "Move",
     "{0} verschieben" to "Move {0}",
     "Abbrechen" to "Cancel",
-    "Haltestelle suchen" to "Search for a stop",
+    "Halt suchen" to "Search for a stop",
     "Suche leeren" to "Clear search",
     "Verkehrsmittel" to "Means of transport",
     "Zurück, halten für Startseite" to "Back, hold for home page",

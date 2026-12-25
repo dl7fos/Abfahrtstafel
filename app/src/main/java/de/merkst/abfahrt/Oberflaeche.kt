@@ -208,7 +208,7 @@ abstract class Grundseite : AppCompatActivity() {
     protected fun seite(t: String) {
         titel = t
         suchfeld = EditText(this).apply {
-            hint = tr("Haltestelle suchen"); textSize = 19f; setTextColor(getColor(R.color.schrift)); setHintTextColor(getColor(R.color.schrift_leise)); setBackgroundResource(R.drawable.suchfeld); setPadding(dp(14), 0, dp(14), 0)
+            hint = tr("Halt suchen"); textSize = 19f; setTextColor(getColor(R.color.schrift)); setHintTextColor(getColor(R.color.schrift_leise)); setBackgroundResource(R.drawable.suchfeld); setPadding(dp(14), 0, dp(14), 0)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_FLAG_CAP_WORDS; imeOptions = EditorInfo.IME_ACTION_SEARCH
             setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.s_suche, 0, 0, 0); compoundDrawablePadding = dp(8); compoundDrawableTintList = getColorStateList(R.color.schrift_leise)
             addTextChangedListener(object : TextWatcher {
