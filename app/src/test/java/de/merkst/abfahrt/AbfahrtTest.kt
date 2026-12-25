@@ -201,6 +201,43 @@ class AbfahrtTest {
         a.pause().stop().restart().start().resume(); assertFalse(knopf(s, "Ankunft").isSelected); assertTrue(knopf(s, "Abfahrt").isSelected)
         warten { "arriveBy" !in anfragen.last() }; s.finish()
     }
+    @Test fun zurueckKurzUndLang() {
+        val s = Robolectric.buildActivity(TafelActivity::class.java, TafelActivity.absicht(c, marburg)).setup().get(); legen(s)
+        fun zur() = sichtbar(s).first { it.contentDescription == "Zurück" }
+        zur().performLongClick(); val i = shadowOf(s).nextStartedActivity; assertEquals(MainActivity::class.java.name, i.component!!.className); assertTrue(i.flags and android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP != 0)
+        assertEquals("zur Haltestellenauswahl", zur().createAccessibilityNodeInfo().actionList.first { it.id == android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK }.label)
+        assertFalse(s.isFinishing); zur().performClick(); assertTrue(s.isFinishing)
+    }
+    @Test fun ringFuelltSichBeimHalten() {
+        val s = Robolectric.buildActivity(TafelActivity::class.java, TafelActivity.absicht(c, marburg)).setup().get(); warten { legen(s); karten(s).size >= 4 }
+        val z = sichtbar(s).first { it is Zurueckknopf }; val t0 = android.os.SystemClock.uptimeMillis()
+        fun finger(art: Int) { val e = android.view.MotionEvent.obtain(t0, android.os.SystemClock.uptimeMillis(), art, z.width / 2f, 40f, 0); z.dispatchTouchEvent(e); e.recycle() }
+        // Bildtakt anhalten, sonst dreht der Test die Uhr bis zum Ende der Animation weiter
+        org.robolectric.shadows.ShadowChoreographer.setPaused(true); org.robolectric.shadows.ShadowChoreographer.setFrameDelay(java.time.Duration.ofMillis(15))
+        finger(android.view.MotionEvent.ACTION_DOWN); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(330))
+        assertNull("Zu früh", shadowOf(s).nextStartedActivity); (z as Zurueckknopf).ring(.6f); bild(s, "ring_halb")
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(400)); assertEquals(MainActivity::class.java.name, shadowOf(s).nextStartedActivity.component!!.className)
+        finger(android.view.MotionEvent.ACTION_UP); shadowOf(Looper.getMainLooper()).idle(); assertFalse("Halten geht nicht zusätzlich zurück", s.isFinishing); org.robolectric.shadows.ShadowChoreographer.setPaused(false); s.finish()
+    }
+    @Test fun englischVollstaendig() {
+        val text = Regex("\\btr\\((\"(?:[^\"\\\\]|\\\\.)*\")"); val quellen = listOf("Daten.kt", "Oberflaeche.kt").map { File("src/main/java/de/merkst/abfahrt/$it").readText() }
+        val alle = quellen.flatMap { q -> text.findAll(q).map { JSONArray("[" + it.groupValues[1] + "]").getString(0) } } + Mittel.entries.map { it.deutsch } + Schub.entries.map { it.deutsch }
+        assertTrue(alle.size > 100); assertEquals("Ohne Übersetzung", emptyList<String>(), alle.filter { it !in ENGLISCH }); assertEquals("Überflüssig", emptySet<String>(), ENGLISCH.keys - alle.toSet())
+        val luecke = Regex("\\{\\d\\}"); for ((a, b) in ENGLISCH) assertEquals(a, luecke.findAll(a).map { it.value }.toSet(), luecke.findAll(b).map { it.value }.toSet())
+    }
+    @Test fun aufEnglisch() {
+        RuntimeEnvironment.setQualifiers("en-rGB-w360dp-h740dp-xhdpi"); standort(); c.app.onConfigurationChanged(c.resources.configuration); assertTrue(Sprache.englisch)
+        try {
+            c.app.speicher.zeitanzeige = "minuten"; val a = Robolectric.buildActivity(MainActivity::class.java).setup().get(); warten { legen(a); karten(a).isNotEmpty() }; bild(a, "en_umgebung"); val gesehen = ArrayList<String>()
+            fun merken(x: android.app.Activity) { gesehen += sichtbar(x).flatMap { listOfNotNull((it as? TextView)?.text?.toString(), it.contentDescription?.toString()) } }
+            merken(a); knopf(a, "Settings").performClick(); bild(a, "en_einstellungen"); merken(a)
+            knopf(a, "Instructions").performClick(); val anl = shadowOf(ShadowAlertDialog.getLatestAlertDialog()).message.toString(); assertTrue(anl, "Hold it to go straight to the stop selection" in anl && "Arrivals" in anl); a.finish()
+            val s = Robolectric.buildActivity(TafelActivity::class.java, TafelActivity.absicht(c, marburg)).setup().get(); warten { legen(s); karten(s).size >= 2 }; assertTrue("language=en" in anfragen.last()); bild(s, "en_tafel"); merken(s); assertTrue(karten(s).any { " to " in it.contentDescription })
+            knopf(s, "Arrivals").performClick(); warten { legen(s); karten(s).any { " from " in it.contentDescription } }; bild(s, "en_ankunft"); merken(s)
+            karten(s)[0].performClick(); val f = Robolectric.buildActivity(FahrtActivity::class.java, shadowOf(s).nextStartedActivity).setup().get(); warten { legen(f); karten(f).size >= 2 }; bild(f, "en_fahrt"); merken(f); s.finish(); f.finish()
+            assertEquals(emptyList<String>(), gesehen.filter { Regex("\\b(Gleis|Steig|nach|aus|Uhr|Stand|Abfahrten|Ankunft|Zurück|später|pünktlich|Meter|Bus und|Haltestelle|Minuten|für|und)\\b").containsMatchIn(it) })
+        } finally { RuntimeEnvironment.setQualifiers("de-rDE"); c.app.onConfigurationChanged(c.resources.configuration) }
+    }
     @Test fun hell() { hauptseite("_hell"); c.app.speicher.favoritUmschalten(marburg); unterseiten("_hell") }
     @Test fun dunkel() { RuntimeEnvironment.setQualifiers("+night"); c.app.speicher.ansicht = "dunkel"; c.app.ansichtAnwenden(); hauptseite("_dunkel"); c.app.speicher.favoritUmschalten(marburg); unterseiten("_dunkel") }
     @Test fun ohneStandort() { val a = Robolectric.buildActivity(MainActivity::class.java).setup().get(); assertNotNull(shadowOf(a).nextStartedActivity); a.finish(); val b = Robolectric.buildActivity(MainActivity::class.java).setup().get(); assertTrue(anfragen.isEmpty()); b.finish() }

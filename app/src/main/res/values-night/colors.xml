@@ -14,4 +14,5 @@
     <color name="ankunft_schrift">#FFF3A6</color>
     <color name="ankunft_grund">#101A30</color>
     <color name="ankunft_flaeche">#18243F</color>
+    <color name="ring">#F4A900</color>
 </resources>

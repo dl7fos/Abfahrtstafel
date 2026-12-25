@@ -6,7 +6,9 @@ Ausführliche Beschreibung:
 
 Welcher Bus fährt gleich, und hat der Zug Verspätung? Die Abfahrtstafel zeigt die zehn nächsten Haltestellen und alles, was dort abfährt. Entwickelt wurde sie von einem blinden Fachautor für blinde, sehbehinderte und sehende Menschen.
 
-Abfahrten: Uhrzeit, Gleis, Linie und Ziel in zwei Zeilen, dazu Verspätungen, Ausfälle und Störungsmeldungen, soweit der Betreiber sie liefert.
+Abfahrten: Uhrzeit, Gleis, Linie und Ziel in zwei Zeilen, dazu Verspätungen, Ausfälle und Störungsmeldungen, soweit der Betreiber sie liefert. Auf Wunsch steht dort, in wie vielen Minuten es losgeht.
+
+Ankünfte: Ein Schalter zeigt, was gerade ankommt und woher. So erscheinen auch Fahrten, die an der Haltestelle enden. Die Ankünfte sind gelb gekennzeichnet.
 
 Fahrt: Antippen einer Linie zeigt alle Halte. Jeder Halt führt zu seinen eigenen Abfahrten.
 
@@ -16,10 +18,38 @@ Verkehrsmittel: Für jede Haltestelle oder für alle auf einmal lässt sich fest
 
 Kopieren: Eine Schaltfläche legt die ganze Liste in die Zwischenablage.
 
-Bedienung: Große Schaltflächen, helle und dunkle Ansicht, starke Kontraste. Mit TalkBack ist jede Abfahrt ein einziges Element.
+Bedienung: Große Schaltflächen, helle und dunkle Ansicht, starke Kontraste. Mit TalkBack ist jede Abfahrt ein einziges Element. Die runde Schaltfläche oben links geht zurück, gedrückt halten führt direkt zur Haltestellenauswahl. Eine Anleitung steht in den Einstellungen. Die App spricht Deutsch und Englisch.
 
 Kostenlos, ohne Werbung, ohne Konto. Der Quelltext ist offen.
 
 Die Daten stammen von Transitous, einem freien Gemeinschaftsprojekt mit den offenen Daten der Verkehrsunternehmen, und von OpenStreetMap. Alle Angaben ohne Gewähr. Die App ist unabhängig und gehört zu keinem Verkehrsunternehmen.
 
 Angaben im Formular: Kategorie Karten und Navigation. Kontakt merkst.de@gmail.com, https://merkst.de. Keine Werbung, keine Käufe. Datensicherheit: genauer Standort (auf etwa 100 Meter gerundet) und Suchbegriffe gehen verschlüsselt an Transitous, nur für die Funktion der App. Ab 18 Jahren als Zielgruppe, nicht an Kinder gerichtet.
+
+# Englischer Eintrag (en-US), noch nicht bei Google eingetragen
+
+App name: Abfahrtstafel
+
+Short description: Departures nearby with platform and delay, easy to use with TalkBack
+
+Full description:
+
+Which bus leaves next, and is the train late? Abfahrtstafel shows the ten closest stops and everything that departs there. It was developed by a blind technology journalist for blind, low vision and sighted people.
+
+Departures: Time, platform, line and destination in two lines, plus delays, cancellations and service notices where the operator provides them. If you prefer, it shows how many minutes are left.
+
+Arrivals: A switch shows what is arriving and where it comes from, including trips that end at the stop. Arrivals are marked in yellow.
+
+Trip: Tap a line to see all its stops. Each stop leads to its own departures.
+
+Favourites and search: Save important stops and sort them as you like. Search finds stops by name, also in neighbouring countries.
+
+Means of transport: Choose what is shown, for each stop or for all at once, for example only trains.
+
+Copy: One button puts the whole list on the clipboard.
+
+Made for everyone: Large buttons, light and dark appearance, strong contrast. With TalkBack, each departure is a single element. The round button at the top left goes back, hold it to go straight to the stop selection. The app speaks English and German.
+
+Free, no ads, no account. The source code is open.
+
+The data comes from Transitous, a free community project with the open data of transport companies, and from OpenStreetMap. All information is without guarantee. The app is independent and not affiliated with any transport company.

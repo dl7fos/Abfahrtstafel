@@ -25,12 +25,13 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** Verkehrsmittel, wie Menschen sie unterscheiden, mit den Kennungen der Schnittstelle. */
-enum class Mittel(val text: String, vararg val kennungen: String) {
+enum class Mittel(val deutsch: String, vararg val kennungen: String) {
     FERN("Fernzüge", "HIGHSPEED_RAIL", "LONG_DISTANCE", "NIGHT_RAIL"),
     REGIO("Regionalzüge", "REGIONAL_FAST_RAIL", "REGIONAL_RAIL"),
     SBAHN("S-Bahn", "SUBURBAN"), UBAHN("U-Bahn", "SUBWAY"), TRAM("Straßenbahn", "TRAM"),
     BUS("Bus", "BUS"), RUFBUS("Rufbus und Anruftaxi", "ODM"), FERNBUS("Fernbus", "COACH"), FAEHRE("Fähre", "FERRY"),
     SONST("Seilbahn und Sonstiges", "FUNICULAR", "AERIAL_LIFT", "CABLE_CAR", "OTHER");
+    val text get() = tr(deutsch)
     companion object { fun von(kennung: String) = entries.firstOrNull { kennung in it.kennungen } ?: SONST }
 }
 
@@ -87,7 +88,7 @@ object Quelle {
         var l = emptyList<Pair<Halt, Int>>()
         for (km in listOf(0.8, 2.5, 7.0, 18.0)) {
             val dy = km / 111.0; val dx = dy / cos(Math.toRadians(la)).coerceAtLeast(0.1)
-            val t = holen("/api/v1/map/stops", "min" to "${la - dy},${lo - dx}", "max" to "${la + dy},${lo + dx}", "language" to "de")
+            val t = holen("/api/v1/map/stops", "min" to "${la - dy},${lo - dx}", "max" to "${la + dy},${lo + dx}", "language" to Sprache.kurz)
             l = deuten { haltestellen(JSONArray(t), lat, lon) }.filter { it.second <= km * 1000 }
             if (l.size >= n) break
         }
@@ -111,7 +112,7 @@ object Quelle {
 
     /** [laender] sind Länderkürzel oder leer für alle. */
     suspend fun suchen(text: String, laender: Set<String>, nahe: Pair<Double, Double>?): List<Halt> {
-        val t = holen("/api/v1/geocode", "text" to text, "type" to "STOP", "language" to "de", "place" to nahe?.let { "%.2f,%.2f".format(Locale.US, it.first, it.second) }, "placeBias" to if (nahe == null) null else "2")
+        val t = holen("/api/v1/geocode", "text" to text, "type" to "STOP", "language" to Sprache.kurz, "place" to nahe?.let { "%.2f,%.2f".format(Locale.US, it.first, it.second) }, "placeBias" to if (nahe == null) null else "2")
         return deuten { treffer(JSONArray(t)) }.filter { laender.isEmpty() || it.land in laender }
     }
     fun treffer(a: JSONArray): List<Halt> = a.objekte().map { o ->
@@ -127,7 +128,7 @@ object Quelle {
     private class Unbekannt(code: Int) : IOException("Status $code")
     private suspend fun abfahrten(halt: String, aus: Set<Mittel>, weiter: String?, n: Int, ankunft: Boolean): Tafel {
         val an = Mittel.entries - aus
-        val t = holen("/api/v6/stoptimes", "stopId" to halt, "n" to "$n", "language" to "de", "pageCursor" to weiter,
+        val t = holen("/api/v6/stoptimes", "stopId" to halt, "n" to "$n", "language" to Sprache.kurz, "pageCursor" to weiter,
             "arriveBy" to if (ankunft) "true" else null, "direction" to if (ankunft && weiter == null) "LATER" else null, "mode" to if (aus.isEmpty()) null else an.flatMap { it.kennungen.toList() }.joinToString(","))
         return deuten { tafel(JSONObject(t), ankunft) }
     }
@@ -137,7 +138,7 @@ object Quelle {
             s.optBoolean("cancelled") || s.optBoolean("tripCancelled") || p.optBoolean("cancelled"), hinweise(p, s), s.optJSONObject("tripFrom")?.optString("name").orEmpty())
     }, o.text("nextPageCursor"))
 
-    suspend fun fahrt(id: String): Fahrt { val t = holen("/api/v6/trip", "tripId" to id, "language" to "de"); return deuten { fahrt(JSONObject(t)) } }
+    suspend fun fahrt(id: String): Fahrt { val t = holen("/api/v6/trip", "tripId" to id, "language" to Sprache.kurz); return deuten { fahrt(JSONObject(t)) } }
     fun fahrt(o: JSONObject): Fahrt {
         val teile = o.getJSONArray("legs").objekte().filter { it.has("tripId") }.ifEmpty { throw IOException("Fahrt ohne Halte") }
         val s = teile.flatMapIndexed { i, l -> (if (i == 0) listOf(l.getJSONObject("from")) else emptyList()) + l.optJSONArray("intermediateStops").objekte() + l.getJSONObject("to") }
@@ -160,14 +161,14 @@ object Quelle {
 
 /** Anzeige und Vorlesetext, getrennt vom Aufbau der Seiten. */
 object Worte {
-    private fun minuten(n: Int) = if (n == 1) "1 Minute" else "$n Minuten"
+    private fun minuten(n: Int) = if (n == 1) tr("1 Minute") else tr("{0} Minuten", n)
     /** Steht schon „Steig“ oder ein Buchstabe im Namen, passt „Gleis“ nicht. */
-    fun gleis(g: String, m: Mittel) = (if (m in setOf(Mittel.FERN, Mittel.REGIO, Mittel.SBAHN, Mittel.UBAHN)) "Gleis " else "Steig ") + g
+    fun gleis(g: String, m: Mittel) = if (m in setOf(Mittel.FERN, Mittel.REGIO, Mittel.SBAHN, Mittel.UBAHN)) tr("Gleis {0}", g) else tr("Steig {0}", g)
     /** Kurz für das Auge: „+3“, „pünktlich“ oder nichts, wenn keine Echtzeit vorliegt. */
-    fun lage(z: Zeit, echtzeit: Boolean, ausfall: Boolean) = when { ausfall -> "fällt aus"; z.spaet > 0 -> "+${z.spaet}"; z.spaet < 0 -> "${z.spaet}"; echtzeit -> "pünktlich"; else -> "" }
-    fun lageLang(z: Zeit, echtzeit: Boolean, ausfall: Boolean) = when { ausfall -> "fällt aus"; z.spaet > 0 -> "${minuten(z.spaet)} später, geplant ${z.uhr(z.plan)}"; z.spaet < 0 -> "${minuten(-z.spaet)} früher, geplant ${z.uhr(z.plan)}"; echtzeit -> "pünktlich"; else -> "" }
+    fun lage(z: Zeit, echtzeit: Boolean, ausfall: Boolean) = when { ausfall -> tr("fällt aus"); z.spaet > 0 -> "+${z.spaet}"; z.spaet < 0 -> "${z.spaet}"; echtzeit -> tr("pünktlich"); else -> "" }
+    fun lageLang(z: Zeit, echtzeit: Boolean, ausfall: Boolean) = when { ausfall -> tr("fällt aus"); z.spaet > 0 -> tr("{0} später, geplant {1}", minuten(z.spaet), z.uhr(z.plan)); z.spaet < 0 -> tr("{0} früher, geplant {1}", minuten(-z.spaet), z.uhr(z.plan)); echtzeit -> tr("pünktlich"); else -> "" }
     /** Tag, falls die Abfahrt nicht heute ist. */
-    fun tag(z: Zeit, heute: LocalDate = LocalDate.now(z.zone)): String = z.ist.atZone(z.zone).toLocalDate().let { d -> when (d) { heute -> ""; heute.plusDays(1) -> "morgen"; else -> DateTimeFormatter.ofPattern("EEEE, d. MMMM", Locale.GERMANY).format(d) } }
+    fun tag(z: Zeit, heute: LocalDate = LocalDate.now(z.zone)): String = z.ist.atZone(z.zone).toLocalDate().let { d -> when (d) { heute -> ""; heute.plusDays(1) -> tr("morgen"); else -> DateTimeFormatter.ofPattern(if (Sprache.englisch) "EEEE, d MMMM" else "EEEE, d. MMMM", Sprache.ort).format(d) } }
 
     /** Minuten bis [z], gerechnet wie beim Blick auf die Uhr, also in vollen Minuten. */
     fun bis(z: Zeit, jetzt: Instant): Long = Duration.between(jetzt.truncatedTo(ChronoUnit.MINUTES), z.ist.truncatedTo(ChronoUnit.MINUTES)).toMinutes()
@@ -175,23 +176,22 @@ object Worte {
     fun wann(z: Zeit, anzeige: String, kurz: Boolean, jetzt: Instant): String {
         val m = bis(z, jetzt)
         if (anzeige == "uhr" || m > 59 || m < 0) return z.uhr()
-        val rest = if (m == 0L) "jetzt" else "in " + if (kurz) "$m Min." else minuten(m.toInt())
+        val rest = if (m == 0L) tr("jetzt") else if (kurz) tr("in {0} Min.", m) else tr("in {0}", minuten(m.toInt()))
         return if (anzeige == "beides") z.uhr() + (if (kurz) "  " else ", ") + rest else rest
     }
     private fun tagVor(z: Zeit, anzeige: String, jetzt: Instant) = if (anzeige != "uhr" && bis(z, jetzt) in 0..59) null else tag(z).ifEmpty { null }
-    private fun richtung(a: Abfahrt, ankunft: Boolean, wort: String) = if (!ankunft) "${a.linie}$wort${a.ziel}" else if (a.von.isEmpty()) a.linie else "${a.linie}${wort.replace("nach", "aus")}${a.von}"
-    private fun steig(a: Abfahrt) = a.gleis?.let { gleis(it, a.mittel) + if (a.planGleis != null && a.planGleis != it) " statt ${a.planGleis}" else "" }
+    private fun steig(a: Abfahrt) = a.gleis?.let { g -> gleis(g, a.mittel).let { if (a.planGleis != null && a.planGleis != g) tr("{0} statt {1}", it, a.planGleis) else it } }
     fun zeile1(a: Abfahrt, anzeige: String = "uhr", jetzt: Instant = Instant.now()) = listOfNotNull(tagVor(a.zeit, anzeige, jetzt), wann(a.zeit, anzeige, true, jetzt), lage(a.zeit, a.echtzeit, a.ausfall).ifEmpty { null }, steig(a)).joinToString("  ")
-    fun zeile2(a: Abfahrt, ankunft: Boolean = false) = if (!ankunft) "${a.linie}  ${a.ziel}" else if (a.von.isEmpty()) a.linie else "${a.linie}  aus ${a.von}"
-    fun gesprochen(a: Abfahrt, ankunft: Boolean = false, anzeige: String = "uhr", jetzt: Instant = Instant.now()) = listOfNotNull(tagVor(a.zeit, anzeige, jetzt), wann(a.zeit, anzeige, false, jetzt), steig(a), richtung(a, ankunft, " nach "),
-        lageLang(a.zeit, a.echtzeit, a.ausfall).ifEmpty { null }, a.hinweise.takeIf { it.isNotEmpty() }?.joinToString(". ", "Hinweis: ")).joinToString(", ")
+    fun zeile2(a: Abfahrt, ankunft: Boolean = false) = if (!ankunft) "${a.linie}  ${a.ziel}" else if (a.von.isEmpty()) a.linie else tr("{0}  aus {1}", a.linie, a.von)
+    fun gesprochen(a: Abfahrt, ankunft: Boolean = false, anzeige: String = "uhr", jetzt: Instant = Instant.now()) = listOfNotNull(tagVor(a.zeit, anzeige, jetzt), wann(a.zeit, anzeige, false, jetzt), steig(a), if (!ankunft) tr("{0} nach {1}", a.linie, a.ziel) else if (a.von.isEmpty()) a.linie else tr("{0} aus {1}", a.linie, a.von),
+        lageLang(a.zeit, a.echtzeit, a.ausfall).ifEmpty { null }, a.hinweise.takeIf { it.isNotEmpty() }?.let { tr("Hinweis: {0}", it.joinToString(". ")) }).joinToString(", ")
 
     fun halt1(s: Station, m: Mittel, echtzeit: Boolean): String { val z = s.ab ?: s.an ?: return ""; return listOfNotNull(z.uhr(), lage(z, echtzeit, s.ausfall).ifEmpty { null }, s.gleis?.let { gleis(it, m) }).joinToString("  ") }
     fun haltGesprochen(s: Station, m: Mittel, echtzeit: Boolean, erster: Boolean, letzter: Boolean): String {
         val z = s.ab ?: s.an
-        return listOfNotNull(s.halt.name, if (erster) "Start" else if (letzter) "Endstation" else null, z?.let { (if (letzter) "Ankunft " else "") + it.uhr() }, s.gleis?.let { gleis(it, m) }, z?.let { lageLang(it, echtzeit, s.ausfall).ifEmpty { null } }).joinToString(", ")
+        return listOfNotNull(s.halt.name, if (erster) tr("Start") else if (letzter) tr("Endstation") else null, z?.let { if (letzter) tr("Ankunft {0}", it.uhr()) else it.uhr() }, s.gleis?.let { gleis(it, m) }, z?.let { lageLang(it, echtzeit, s.ausfall).ifEmpty { null } }).joinToString(", ")
     }
-    fun entfernung(m: Int) = if (m < 1000) "${(m / 10.0).roundToInt() * 10} Meter" else "%.1f Kilometer".format(Locale.GERMANY, m / 1000.0)
+    fun entfernung(m: Int) = if (m < 1000) tr("{0} Meter", (m / 10.0).roundToInt() * 10) else tr("{0} Kilometer", "%.1f".format(Sprache.ort, m / 1000.0))
     fun mittel(h: Halt) = h.mittel.sorted().joinToString(", ") { it.text }
 }
 
