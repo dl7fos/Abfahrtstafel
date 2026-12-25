@@ -14,5 +14,7 @@
     <color name="gelb_schrift">#FFF3A6</color>
     <color name="gelb_grund">#101A30</color>
     <color name="gelb_flaeche">#18243F</color>
+    <color name="blau_grund">#101A30</color>
+    <color name="blau_flaeche">#18243F</color>
     <color name="ring">#F4A900</color>
 </resources>

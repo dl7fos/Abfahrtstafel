@@ -6,6 +6,7 @@ Android-App von merkst.de: Abfahrten in der Nähe, für blinde, sehbehinderte un
 - Tafel: Uhrzeit, Gleis, Ziel, Verspätung, Ausfall, Störungsmeldungen; frischt sich jede Minute auf
 - Ankünfte: vorübergehend umschaltbar, mit Herkunft, auch für endende Fahrten
 - Filter für Linien und Gleise: einzelne aussortieren oder nur bestimmte zeigen, bei Favoriten gespeichert, mit eigener Taste zum Ausschalten
+- Hell: Haltestellen blau, Abfahrten gelb, Ankünfte weiß
 - Abfahrten gelb, Ankünfte weiß wie bei den Aushängen am Bahnhof
 - Uhrzeit, bis 90 Minuten im Voraus mit Restzeit
 - Runde Zurück-Schaltfläche, gedrückt halten führt zur Haltestellenauswahl

@@ -12,6 +12,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.TextView
+import androidx.core.view.ViewCompat
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
@@ -163,7 +164,7 @@ class AbfahrtTest {
         assertNotEquals("Ziehen sortiert um", "Bei", namen().first()); assertEquals("Ziehen öffnet kein Menü", dialoge, ShadowAlertDialog.getShownDialogs().size)
         c.app.speicher.favoritUmschalten(b1); c.app.speicher.favoritUmschalten(b2)
         knopf(a, "Einstellungen").performClick(); bild(a, "einstellungen$n")
-        knopf(a, "Für alle Haltestellen wählen").performClick(); ShadowAlertDialog.getLatestAlertDialog().let { d -> alle(d.window!!.decorView).filterIsInstance<androidx.appcompat.widget.SwitchCompat>().first { it.text == "Fernbus" }.performClick(); d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick() }; shadowOf(Looper.getMainLooper()).idle()
+        knopf(a, "Für alle Haltestellen wählen").performClick(); bild(a, "auswahl$n"); schalter(a).first { it.text == "Fernbus" }.performClick(); knopf(a, "Fertig").performClick(); shadowOf(Looper.getMainLooper()).idle()
         assertEquals("Global gilt überall ohne eigene Auswahl", setOf(Mittel.FERNBUS), c.app.speicher.aus(marburg)); knopf(a, "Verkehrsmittel für alle Haltestellen, 9 von 10 an")
         fun frage() = shadowOf(ShadowAlertDialog.getLatestAlertDialog()).message.toString()
         knopf(a, "Zurücksetzen").performClick(); assertTrue(frage(), frage().startsWith("Es gibt keine individuellen"))
@@ -180,9 +181,9 @@ class AbfahrtTest {
         knopf(a, "Abfahrt").performClick(); warten { legen(a); karten(a).any { " nach " in it.contentDescription } }
         knopf(a, "Als Favorit merken").performClick(); assertTrue(c.app.speicher.istFavorit(marburg)); knopf(a, "Favorit entfernen").performClick(); assertFalse(c.app.speicher.istFavorit(marburg))
         knopf(a, "Kopieren").performClick(); val t = c.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString(); assertTrue(t, t.startsWith("Abfahrten Marburg Hauptbahnhof, ")); assertTrue(t.split("\n\n").size >= 31)
-        knopf(a, "Verkehrsmittel für diese Haltestelle, alle an").performClick(); val d = ShadowAlertDialog.getLatestAlertDialog(); val s = alle(d.window!!.decorView).filterIsInstance<androidx.appcompat.widget.SwitchCompat>(); assertEquals(listOf("Fernzüge", "Regionalzüge", "Bus", "Rufbus und Anruftaxi"), s.map { it.text.toString() }); assertTrue(s.all { it.isChecked })
+        knopf(a, "Verkehrsmittel für diese Haltestelle, alle an").performClick(); val s = schalter(a); assertEquals(listOf("Fernzüge", "Regionalzüge", "Bus", "Rufbus und Anruftaxi"), s.map { it.text.toString() }); assertTrue(s.all { it.isChecked })
         s.forEach { it.performClick() }; assertEquals("Eins bleibt an", 1, s.count { it.isChecked }); s[1].performLongClick(); assertEquals(listOf("Regionalzüge"), s.filter { it.isChecked }.map { it.text.toString() }); s.forEach { if (!it.isChecked) it.performClick() }
-        s[2].performClick(); d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick(); shadowOf(Looper.getMainLooper()).idle(); assertEquals(setOf(Mittel.BUS), c.app.speicher.aus(marburg)); assertEquals("Gilt nur hier", emptySet<Mittel>(), c.app.speicher.aus()); knopf(a, "Verkehrsmittel für diese Haltestelle, 3 von 4 an"); warten { anfragen.last().let { "stoptimes" in it && "mode=" in it } }
+        s[2].performClick(); knopf(a, "Fertig").performClick(); shadowOf(Looper.getMainLooper()).idle(); assertEquals(setOf(Mittel.BUS), c.app.speicher.aus(marburg)); assertEquals("Gilt nur hier", emptySet<Mittel>(), c.app.speicher.aus()); knopf(a, "Verkehrsmittel für diese Haltestelle, 3 von 4 an"); warten { anfragen.last().let { "stoptimes" in it && "mode=" in it } }
         c.app.speicher.auswahlZuruecksetzen(); karten(a)[0].performClick(); val i = shadowOf(a).nextStartedActivity; assertEquals(FahrtActivity::class.java.name, i.component!!.className); a.finish()
         val f = Robolectric.buildActivity(FahrtActivity::class.java, i).setup().get(); warten { legen(f); karten(f).size >= 4 }; legen(f); assertTrue("Springt zum eigenen Halt", karten(f).any { "Gewählter Halt" in it.contentDescription }); bild(f, "fahrt$n")
         karten(f)[0].performClick(); assertEquals(TafelActivity::class.java.name, shadowOf(f).nextStartedActivity.component!!.className); f.finish()
@@ -237,7 +238,9 @@ class AbfahrtTest {
             fun merken(x: android.app.Activity) { gesehen += sichtbar(x).flatMap { listOfNotNull((it as? TextView)?.text?.toString(), it.contentDescription?.toString()) } }
             merken(a); knopf(a, "Settings").performClick(); bild(a, "en_einstellungen"); merken(a)
             knopf(a, "Instructions").performClick(); val anl = shadowOf(ShadowAlertDialog.getLatestAlertDialog()).message.toString(); assertTrue(anl, "Hold it to go straight to the stop selection" in anl && "Arrivals" in anl); a.finish()
-            val s = Robolectric.buildActivity(TafelActivity::class.java, TafelActivity.absicht(c, marburg)).setup().get(); warten { legen(s); karten(s).size >= 2 }; assertTrue("language=en" in anfragen.last()); bild(s, "en_tafel"); val vorher = ShadowAlertDialog.getShownDialogs().size; knopf(s, "Filter: All platforms").performClick(); warten { ShadowAlertDialog.getShownDialogs().size > vorher }; schalterliste().let { (d, l) -> gesehen += l.map { it.text.toString() }; l[0].performClick(); l[2].performClick(); d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick() }; warten { legen(s); karten(s).isNotEmpty() }; knopf(s, "Filter: All lines").performClick(); shadowOf(Looper.getMainLooper()).idle(); schalterliste().let { (d, l) -> gesehen += l.map { it.text.toString() }; l[1].performClick(); d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick() }; warten { legen(s); karten(s).isNotEmpty() }; bild(s, "en_filter"); merken(s); knopf(s, "Turn line filter off").performClick(); knopf(s, "Turn platform filter off").performClick(); warten { legen(s); karten(s).size >= 2 }; merken(s); assertTrue(karten(s).any { " to " in it.contentDescription })
+            val s = Robolectric.buildActivity(TafelActivity::class.java, TafelActivity.absicht(c, marburg)).setup().get(); warten { legen(s); karten(s).size >= 2 }; assertTrue("language=en" in anfragen.last()); bild(s, "en_tafel"); knopf(s, "Filter: All platforms").performClick(); warten { schalter(s).isNotEmpty() }; bild(s, "en_auswahl"); merken(s); schalter(s).let { l -> l[0].performClick(); l[2].performClick() }; knopf(s, "Done").performClick(); warten { legen(s); karten(s).isNotEmpty() }
+            knopf(s, "Filter: All lines").performClick(); shadowOf(Looper.getMainLooper()).idle(); merken(s); schalter(s)[1].performClick(); knopf(s, "Done").performClick(); warten { legen(s); karten(s).isNotEmpty() }; bild(s, "en_filter"); merken(s)
+            knopf(s, "Turn line filter off").performClick(); knopf(s, "Turn platform filter off").performClick(); warten { legen(s); karten(s).size >= 2 }; merken(s); assertTrue(karten(s).any { " to " in it.contentDescription })
             knopf(s, "Arrivals").performClick(); warten { legen(s); karten(s).any { " from " in it.contentDescription } }; bild(s, "en_ankunft"); merken(s)
             karten(s)[0].performClick(); val f = Robolectric.buildActivity(FahrtActivity::class.java, shadowOf(s).nextStartedActivity).setup().get(); warten { legen(f); karten(f).size >= 2 }; bild(f, "en_fahrt"); merken(f); s.finish(); f.finish()
             assertEquals(emptyList<String>(), gesehen.filter { Regex("\\b(Gleis|Gleise|Linie|Linien|Ohne|Steig|nach|aus|Uhr|Stand|Abfahrten|Ankunft|Zurück|später|pünktlich|Meter|Bus und|Haltestelle|Minuten|für|und)\\b").containsMatchIn(it) })
@@ -261,17 +264,17 @@ class AbfahrtTest {
         assertEquals(nur, Filter.aus(nur.text())); assertTrue(Mittel.BUS in nur.unnoetig() && Mittel.REGIO !in nur.unnoetig()); assertTrue(ohne.unnoetig().isEmpty()); assertTrue(Filter(true, setOf("g4", "s4")).unnoetig().isEmpty()); assertTrue(Filter(true, setOf(Art.OHNE)).unnoetig().isEmpty())
         assertEquals("Nur Gleis 4", Worte.filter(g, nur)); assertEquals("Ohne Gleis 4", Worte.filter(g, ohne)); assertEquals("Nur 3 Linien", Worte.filter(l, Filter(true, setOf("1", "2", "3")))); assertEquals("Nur Linie 7, Nur Gleis 4", Worte.filter(linkedMapOf(l to Filter(true, setOf("7")), g to nur)))
     }
-    private fun schalterliste(): Pair<android.app.AlertDialog, List<androidx.appcompat.widget.SwitchCompat>> = ShadowAlertDialog.getLatestAlertDialog().let { d -> d to alle(d.window!!.decorView).filterIsInstance<androidx.appcompat.widget.SwitchCompat>() }
+    private fun schalter(a: android.app.Activity) = sichtbar(a).filterIsInstance<androidx.appcompat.widget.SwitchCompat>()
     @Test fun filterInDerTafel() {
         val sp = c.app.speicher; if (!sp.istFavorit(marburg)) sp.favoritUmschalten(marburg)
         val a = Robolectric.buildActivity(TafelActivity::class.java, TafelActivity.absicht(c, marburg)).setup().get(); warten { legen(a); karten(a).size >= 4 }
         val alle0 = Quelle.tafel(JSONObject(datei("tafel.json"))).abfahrten
-        fun oeffnen(t: String) { val n = ShadowAlertDialog.getShownDialogs().size; knopf(a, t).performClick(); warten { ShadowAlertDialog.getShownDialogs().size > n } }
-        fun fertig(d: android.app.AlertDialog, k: Int = android.app.AlertDialog.BUTTON_POSITIVE) { d.getButton(k).performClick(); shadowOf(Looper.getMainLooper()).idle() }
+        fun oeffnen(t: String) { knopf(a, t).performClick(); warten { schalter(a).isNotEmpty() } }
+        fun fertig(k: String = "Fertig") { knopf(a, k).performClick(); shadowOf(Looper.getMainLooper()).idle(); assertTrue(schalter(a).isEmpty()) }
         // Alle aus, dann nur einen Steig ein
-        oeffnen("Filter: Alle Gleise"); schalterliste().let { (d, s) ->
+        oeffnen("Filter: Alle Gleise"); schalter(a).let { s ->
             assertEquals("Alle Gleise", s[0].text.toString()); assertEquals(listOf("Gleis 5", "Steig A1"), s.drop(1).take(2).map { it.text.toString() }); assertEquals("Gleis unbekannt", s.last().text.toString()); assertTrue(s.all { it.isChecked })
-            s[0].performClick(); assertTrue(s.none { it.isChecked }); s.first { it.text == "Steig B4" }.performClick(); assertFalse(s[0].isChecked); fertig(d) }
+            s[0].performClick(); assertTrue(s.none { it.isChecked }); s.first { it.text == "Steig B4" }.performClick(); assertFalse(s[0].isChecked); fertig() }
         warten { legen(a); karten(a).isNotEmpty() }; assertTrue(karten(a).all { "Steig B4" in it.contentDescription }); assertTrue("Bahn wird nicht abgefragt", anfragen.last().let { "mode=" in it && "REGIONAL_RAIL" !in it && "BUS" in it })
         knopf(a, "Filter: Nur Steig B4"); assertEquals(Filter(true, setOf("sB4")), sp.filter(marburg, Art.GLEIS)); assertTrue(sichtbar(a).any { "unbekanntem Gleis" in ((it as? TextView)?.text ?: "") }); bild(a, "filter_gleis")
         knopf(a, "Kopieren").performClick(); assertTrue(", Nur Steig B4, " in c.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text)
@@ -281,17 +284,62 @@ class AbfahrtTest {
         knopf(a, "Gleisfilter ausschalten").performClick(); warten { legen(a); karten(a).any { "Steig B4" !in it.contentDescription } }; assertEquals(Filter.ALLES, sp.filter(marburg, Art.GLEIS)); assertTrue(sichtbar(a).none { it.contentDescription == "Gleisfilter ausschalten" })
         // Einzelne Linie aussortieren
         val weg = alle0[0].linie; val name = Art.LINIE.text(weg)
-        oeffnen("Filter: Alle Linien"); schalterliste().let { (d, s) -> s.first { it.text == name }.performClick(); assertFalse(s[0].isChecked); assertEquals(s.size - 2, s.count { it.isChecked }); bildDialog(d, "filter_linien"); fertig(d) }
+        oeffnen("Filter: Alle Linien"); schalter(a).let { s -> s.first { it.text == name }.performClick(); assertFalse(s[0].isChecked); assertEquals(s.size - 2, s.count { it.isChecked }); bild(a, "filter_linien"); fertig() }
         warten { legen(a); karten(a).isNotEmpty() }; knopf(a, "Filter: Ohne $name"); assertEquals(Filter(false, setOf(weg)), sp.filter(marburg, Art.LINIE)); assertTrue(karten(a).none { ", $weg nach " in it.contentDescription })
         // Halten wählt nur einen Eintrag, Zurücksetzen alle
-        oeffnen("Filter: Ohne $name"); schalterliste().let { (d, s) -> assertFalse(s.first { it.text == name }.isChecked); s[2].performLongClick(); assertEquals(1, s.count { it.isChecked }); fertig(d) }; assertTrue(sp.filter(marburg, Art.LINIE).let { it.nur && it.werte.size == 1 })
-        warten { legen(a); karten(a).isNotEmpty() }; oeffnen("Filter: " + Worte.filter(Art.LINIE, sp.filter(marburg, Art.LINIE))); schalterliste().let { (d, _) -> fertig(d, android.app.AlertDialog.BUTTON_NEUTRAL) }; assertEquals(Filter.ALLES, sp.filter(marburg, Art.LINIE))
+        oeffnen("Filter: Ohne $name"); schalter(a).let { s -> assertFalse(s.first { it.text == name }.isChecked); s[2].performLongClick(); assertEquals(1, s.count { it.isChecked }); fertig() }; assertTrue(sp.filter(marburg, Art.LINIE).let { it.nur && it.werte.size == 1 })
+        warten { legen(a); karten(a).isNotEmpty() }; oeffnen("Filter: " + Worte.filter(Art.LINIE, sp.filter(marburg, Art.LINIE))); fertig("Zurücksetzen"); assertEquals(Filter.ALLES, sp.filter(marburg, Art.LINIE))
         // Alles aus ist kein Filter
-        warten { legen(a); karten(a).isNotEmpty() }; oeffnen("Filter: Alle Gleise"); schalterliste().let { (d, s) -> s[0].performClick(); fertig(d) }; assertEquals(Filter.ALLES, sp.filter(marburg, Art.GLEIS))
+        warten { legen(a); karten(a).isNotEmpty() }; oeffnen("Filter: Alle Gleise"); schalter(a).let { s -> s[0].performClick(); fertig() }; assertEquals(Filter.ALLES, sp.filter(marburg, Art.GLEIS))
         // Mit dem Favoriten geht auch sein Filter
         sp.filter(marburg, Art.GLEIS, Filter(true, setOf("g4"))); sp.favoritUmschalten(marburg); assertEquals(Filter.ALLES, sp.filter(marburg, Art.GLEIS)); a.finish()
     }
-    private fun bildDialog(d: android.app.AlertDialog, n: String) { val o = System.getenv("BILDER") ?: return; val v = d.window!!.decorView; v.measure(View.MeasureSpec.makeMeasureSpec(760, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1500, View.MeasureSpec.AT_MOST)); v.layout(0, 0, v.measuredWidth, v.measuredHeight); val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b)); File(o, "$n.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+    @Test fun jederWegHinausUebernimmt() {
+        val a = Robolectric.buildActivity(MainActivity::class.java).also { standort() }.setup().get(); val sp = c.app.speicher; warten { legen(a); karten(a).size >= 5 }
+        fun titel() = sichtbar(a).filterIsInstance<TextView>().first { ViewCompat.isAccessibilityHeading(it) }.text.toString()
+        // Tipp auf einen Reiter schließt die Liste, übernimmt sie und wechselt
+        val opt = { sichtbar(a).first { it.contentDescription?.startsWith("Verkehrsmittel für alle Haltestellen") == true } }
+        opt().performClick(); legen(a); assertEquals("Verkehrsmittel für alle Haltestellen", titel()); assertTrue(karten(a).isEmpty()); schalter(a).first { it.text == "Bus" }.performClick()
+        knopf(a, "Favoriten").performClick(); shadowOf(Looper.getMainLooper()).idle(); assertTrue(schalter(a).isEmpty()); assertEquals("Favoriten", titel()); assertEquals(setOf(Mittel.BUS), sp.aus())
+        // Zurück schließt nur die Liste
+        opt().performClick(); schalter(a).first { it.text == "Fähre" }.performClick(); a.onBackPressedDispatcher.onBackPressed(); assertFalse(a.isFinishing); assertTrue(schalter(a).isEmpty()); assertEquals("Favoriten", titel()); assertEquals(setOf(Mittel.BUS, Mittel.FAEHRE), sp.aus())
+        // Dieselbe Schaltfläche noch einmal schließt, statt neu zu öffnen
+        opt().performClick(); assertTrue(schalter(a).isNotEmpty()); opt().performClick(); assertTrue(schalter(a).isEmpty())
+        // Tippen ins Suchfeld ebenso
+        opt().performClick(); knopf(a, "Alle einschalten").performClick(); assertEquals(emptySet<Mittel>(), sp.aus()); opt().performClick(); sichtbar(a).filterIsInstance<EditText>().single().setText("Ma"); assertTrue(schalter(a).isEmpty()); a.finish()
+        // Verlassen der App, danach steht die Tafel mit dem Filter da
+        val b = Robolectric.buildActivity(TafelActivity::class.java, TafelActivity.absicht(c, marburg)).setup(); val t = b.get(); warten { legen(t); karten(t).size >= 4 }
+        knopf(t, "Filter: Alle Gleise").performClick(); warten { schalter(t).isNotEmpty() }; schalter(t)[0].performClick(); schalter(t).first { it.text == "Steig B4" }.performClick()
+        b.pause().stop().restart().start().resume(); assertTrue(schalter(t).isEmpty()); knopf(t, "Filter: Nur Steig B4"); assertTrue(titel(t).startsWith("Marburg"))
+        // Favorit in der Leiste unten: schließt, übernimmt und merkt
+        warten { legen(t); karten(t).isNotEmpty() }; knopf(t, "Filter: Nur Steig B4").performClick(); warten { schalter(t).isNotEmpty() }; schalter(t).first { it.text == "Gleis 5" }.performClick(); knopf(t, "Als Favorit merken").performClick()
+        assertTrue(schalter(t).isEmpty()); assertTrue(sp.istFavorit(marburg)); assertEquals(Filter(true, setOf("sB4", "g5")), sp.filter(marburg, Art.GLEIS)); sp.favoritUmschalten(marburg); t.finish()
+    }
+    private fun titel(a: android.app.Activity) = sichtbar(a).filterIsInstance<TextView>().first { ViewCompat.isAccessibilityHeading(it) }.text.toString()
+    @Test fun favoritEntfernenUndZurueck() {
+        standort(); val sp = c.app.speicher; sp.favoriten().forEach { sp.favoritUmschalten(it) }; val nur = Filter(true, setOf("g4"))
+        val l = listOf("Eins", "Zwei", "Drei").mapIndexed { i, n -> marburg.copy(id = "de:06534:$i", name = n) }; l.forEach { sp.favoritUmschalten(it) }; sp.filter(l[1], Art.GLEIS, nur)
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get(); knopf(a, "Favoriten").performClick()
+        fun ruhe() { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(400)); legen(a) }; fun namen() = sp.favoriten().map { it.name }
+        warten { legen(a); karten(a).size == 3 }; fun karte(n: String) = karten(a).first { it.contentDescription.startsWith(n) }
+        val aktionen = karte("Zwei").createAccessibilityNodeInfo().actionList; karte("Zwei").performAccessibilityAction(aktionen.single { it.label == "Aus Favoriten entfernen" }.id, null); ruhe()
+        assertEquals(listOf("Eins", "Drei"), namen()); assertEquals(Filter.ALLES, sp.filter(l[1], Art.GLEIS)); warten { legen(a); karten(a).size == 2 }; bild(a, "favorit_entfernt")
+        knopf(a, "Rückgängig: Zwei").performClick(); ruhe(); assertEquals(listOf("Eins", "Zwei", "Drei"), namen()); assertEquals(nur, sp.filter(l[1], Art.GLEIS)); assertTrue(sichtbar(a).none { (it as? TextView)?.text?.startsWith("Rückgängig") == true })
+        // Der Stern ist für den Finger da und kein eigenes Element für TalkBack
+        warten { legen(a); karten(a).size == 3 }; val stern = alle(karte("Eins")).single { it is android.widget.ImageButton }; assertFalse(stern.isImportantForAccessibility); stern.performClick(); ruhe(); assertEquals(listOf("Zwei", "Drei"), namen())
+        knopf(a, "Umgebung").performClick(); knopf(a, "Favoriten").performClick(); assertTrue("Nach dem Wechsel weg", sichtbar(a).none { (it as? TextView)?.text?.startsWith("Rückgängig") == true })
+        // Auch im Menü beim Halten, bis zum letzten
+        for (n in listOf("Zwei", "Drei")) { warten { legen(a); karten(a).any { it.contentDescription.startsWith(n) } }; karte(n).performLongClick(); shadowOf(ShadowAlertDialog.getLatestAlertDialog()).clickOnItem(4); ruhe() }
+        assertTrue(namen().isEmpty()); assertTrue(sichtbar(a).any { (it as? TextView)?.text?.startsWith("Noch keine Favoriten") == true }); a.finish()
+    }
+    /** Schrift muss auf jeder Karte und jedem Hintergrund gut lesbar sein, in beiden Ansichten. */
+    @Test fun kontraste() {
+        for (q in listOf("+notnight", "+night")) { RuntimeEnvironment.setQualifiers(q)
+            fun k(a: Int, b: Int) = androidx.core.graphics.ColorUtils.calculateContrast(c.getColor(a), c.getColor(b))
+            for (g in listOf(R.color.grund, R.color.flaeche, R.color.blau_grund, R.color.blau_flaeche)) { assertTrue("$q schrift", k(R.color.schrift, g) >= 7); assertTrue("$q leise ${k(R.color.schrift_leise, g)}", k(R.color.schrift_leise, g) >= 4.5); assertTrue("$q stern ${k(R.color.akzent, g)}", k(R.color.akzent, g) >= 3); println("$q $g schrift ${k(R.color.schrift, g)} leise ${k(R.color.schrift_leise, g)} akzent ${k(R.color.akzent, g)}") }
+            for (g in listOf(R.color.gelb_grund, R.color.gelb_flaeche)) assertTrue(k(R.color.gelb_schrift, g) >= 7) }
+        RuntimeEnvironment.setQualifiers("+notnight")
+    }
     /** Der äußere Rahmen fängt nur den Tastaturfokus ab. Für TalkBack darf er nicht zählen, sonst steht die Überschrift zweimal in der Wischfolge. */
     @Test fun rahmenOhneTalkBack() {
         standort(); val a = Robolectric.buildActivity(MainActivity::class.java).setup().get(); warten { legen(a); karten(a).isNotEmpty() }
