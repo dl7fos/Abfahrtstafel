@@ -646,5 +646,5 @@ private fun anleitung() = listOf(
     tr("Zurück: Die runde Schaltfläche oben links geht eine Seite zurück. Gedrückt halten führt direkt zur Haltestellenauswahl. Dabei füllt sich ein Ring um die Schaltfläche. Mit TalkBack: doppeltippen und halten."),
     tr("Favoriten: „Als Favorit merken“ steht unten in jeder Tafel. Unter „Favoriten“ lässt sich die Reihenfolge ändern, durch Halten und Ziehen oder mit den Aktionen von TalkBack."),
     tr("Verkehrsmittel: Die Schaltfläche neben dem Suchfeld legt fest, was an einer Haltestelle erscheint. In den Einstellungen geht das für alle Haltestellen."),
-    tr("Zeiten: Zu jeder Fahrt steht die Uhrzeit. Bis zwei Stunden im Voraus steht dahinter, wie lange es noch dauert. An anderen Tagen steht der Tag davor, zum Beispiel morgen oder übermorgen."),
+    tr("Zeiten: Zu jeder Fahrt steht die Uhrzeit. Bis 90 Minuten im Voraus steht dahinter, wie lange es noch dauert. An anderen Tagen steht der Tag davor, zum Beispiel morgen oder übermorgen."),
 ).joinToString("\n\n")

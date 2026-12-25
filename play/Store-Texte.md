@@ -6,7 +6,7 @@ Ausführliche Beschreibung:
 
 Welcher Bus fährt gleich, und hat der Zug Verspätung? Die Abfahrtstafel zeigt die zehn nächsten Haltestellen und alles, was dort abfährt. Entwickelt wurde sie von einem blinden Fachautor für blinde, sehbehinderte und sehende Menschen.
 
-Abfahrten: Uhrzeit, Gleis, Linie und Ziel in zwei Zeilen, dazu Verspätungen, Ausfälle und Störungsmeldungen, soweit der Betreiber sie liefert. Bis zwei Stunden im Voraus steht dabei, wie lange es noch dauert.
+Abfahrten: Uhrzeit, Gleis, Linie und Ziel in zwei Zeilen, dazu Verspätungen, Ausfälle und Störungsmeldungen, soweit der Betreiber sie liefert. Bis 90 Minuten im Voraus steht dabei, wie lange es noch dauert.
 
 Ankünfte: Ein Schalter zeigt, was gerade ankommt und woher. So erscheinen auch Fahrten, die an der Haltestelle enden. Die Ankünfte sind gelb gekennzeichnet.
 
@@ -36,7 +36,7 @@ Full description:
 
 Which bus leaves next, and is the train late? Abfahrtstafel shows the ten closest stops and everything that departs there. It was developed by a blind technology journalist for blind, low vision and sighted people.
 
-Departures: Time, platform, line and destination in two lines, plus delays, cancellations and service notices where the operator provides them. Up to two hours ahead, it also shows the time remaining.
+Departures: Time, platform, line and destination in two lines, plus delays, cancellations and service notices where the operator provides them. Up to 90 minutes ahead, it also shows the time remaining.
 
 Arrivals: A switch shows what is arriving and where it comes from, including trips that end at the stop. Arrivals are marked in yellow.
 

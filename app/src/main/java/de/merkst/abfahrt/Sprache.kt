@@ -46,11 +46,6 @@ val ENGLISCH = mapOf(
     "jetzt" to "now",
     "in {0} Min." to "in {0} min",
     "in {0}" to "in {0}",
-    "in {0} Std." to "in {0} h",
-    "in {0} Std. {1} Min." to "in {0} h {1} min",
-    "in {0} und {1}" to "in {0} and {1}",
-    "1 Stunde" to "1 hour",
-    "{0} Stunden" to "{0} hours",
     "{0} statt {1}" to "{0} instead of {1}",
     "{0} nach {1}" to "{0} to {1}",
     "{0} aus {1}" to "{0} from {1}",
@@ -170,5 +165,5 @@ val ENGLISCH = mapOf(
     "Zurück: Die runde Schaltfläche oben links geht eine Seite zurück. Gedrückt halten führt direkt zur Haltestellenauswahl. Dabei füllt sich ein Ring um die Schaltfläche. Mit TalkBack: doppeltippen und halten." to "Back: The round button at the top left goes back one page. Hold it to go straight to the stop selection. A ring fills around the button while it is held. With TalkBack: double-tap and hold.",
     "Favoriten: „Als Favorit merken“ steht unten in jeder Tafel. Unter „Favoriten“ lässt sich die Reihenfolge ändern, durch Halten und Ziehen oder mit den Aktionen von TalkBack." to "Favourites: “Add to favourites” is at the bottom of every board. Under “Favourites” the order can be changed by holding and dragging, or with the TalkBack actions.",
     "Verkehrsmittel: Die Schaltfläche neben dem Suchfeld legt fest, was an einer Haltestelle erscheint. In den Einstellungen geht das für alle Haltestellen." to "Means of transport: The button next to the search field sets what is shown at a stop. The settings do the same for all stops.",
-    "Zeiten: Zu jeder Fahrt steht die Uhrzeit. Bis zwei Stunden im Voraus steht dahinter, wie lange es noch dauert. An anderen Tagen steht der Tag davor, zum Beispiel morgen oder übermorgen." to "Times: Every trip shows the clock time. Up to two hours ahead, it is followed by the time remaining. On other days, the day comes first, for example tomorrow.",
+    "Zeiten: Zu jeder Fahrt steht die Uhrzeit. Bis 90 Minuten im Voraus steht dahinter, wie lange es noch dauert. An anderen Tagen steht der Tag davor, zum Beispiel morgen oder übermorgen." to "Times: Every trip shows the clock time. Up to 90 minutes ahead, it is followed by the time remaining. On other days, the day comes first, for example tomorrow.",
 )

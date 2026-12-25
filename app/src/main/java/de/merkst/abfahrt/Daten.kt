@@ -177,21 +177,14 @@ object Worte {
 
     /** Minuten bis [z], gerechnet wie beim Blick auf die Uhr, also in vollen Minuten. */
     fun bis(z: Zeit, jetzt: Instant): Long = Duration.between(jetzt.truncatedTo(ChronoUnit.MINUTES), z.ist.truncatedTo(ChronoUnit.MINUTES)).toMinutes()
-    /** Uhrzeit, davor der Tag und bis zwei Stunden im Voraus dahinter die Restzeit. Steht eine Restzeit da, ist der Tag überflüssig, auch kurz vor Mitternacht. */
+    /** Uhrzeit, davor der Tag und bis 90 Minuten im Voraus dahinter die Restzeit. Steht eine Restzeit da, ist der Tag überflüssig, auch kurz vor Mitternacht. */
     fun wann(z: Zeit, kurz: Boolean, jetzt: Instant): String {
         val m = bis(z, jetzt)
         if (m !in RESTZEIT) return listOf(tag(z, jetzt.atZone(z.zone).toLocalDate()), z.uhr()).filter { it.isNotEmpty() }.joinToString(if (kurz) "  " else ", ")
-        val st = (m / 60).toInt(); val mi = (m % 60).toInt()
-        val rest = when {
-            m == 0L -> tr("jetzt")
-            st == 0 -> if (kurz) tr("in {0} Min.", mi) else tr("in {0}", minuten(mi))
-            kurz -> if (mi == 0) tr("in {0} Std.", st) else tr("in {0} Std. {1} Min.", st, mi)
-            else -> stunden(st).let { if (mi == 0) tr("in {0}", it) else tr("in {0} und {1}", it, minuten(mi)) }
-        }
+        val rest = if (m == 0L) tr("jetzt") else if (kurz) tr("in {0} Min.", m) else tr("in {0}", minuten(m.toInt()))
         return z.uhr() + (if (kurz) "  " else ", ") + rest
     }
-    private val RESTZEIT = 0L..120L
-    private fun stunden(n: Int) = if (n == 1) tr("1 Stunde") else tr("{0} Stunden", n)
+    private val RESTZEIT = 0L..90L
     private fun steig(a: Abfahrt) = a.gleis?.let { g -> gleis(g, a.mittel).let { if (a.planGleis != null && a.planGleis != g) tr("{0} statt {1}", it, a.planGleis) else it } }
     fun zeile1(a: Abfahrt, jetzt: Instant = Instant.now()) = listOfNotNull(wann(a.zeit, true, jetzt), lage(a.zeit, a.echtzeit, a.ausfall).ifEmpty { null }, steig(a)).joinToString("  ")
     /** Für die Zwischenablage ohne Restzeit, sie wäre beim Lesen überholt. */
