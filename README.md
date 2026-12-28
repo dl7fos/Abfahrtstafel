@@ -3,6 +3,8 @@
 Android-App von merkst.de: Abfahrten in der Nähe, für blinde, sehbehinderte und sehende Menschen. Kostenlos, ohne Werbung, ohne Konto.
 
 - Umgebung: die zehn nächsten Haltestellen, sortierbare Favoriten, Suche
+- Starten mit: Haltestellen, Favoriten oder der Tafel der nächsten Haltestelle. Diese folgt dem Standort und wechselt erst beim Halten, die Regeln stehen in `Wache.kt`
+- Favoriten in eigener Reihenfolge oder zuletzt genutzte oben
 - Tafel: Uhrzeit, Gleis, Ziel, Verspätung, Ausfall, Störungsmeldungen; frischt sich jede Minute auf
 - Ankünfte: vorübergehend umschaltbar, mit Herkunft, auch für endende Fahrten
 - Filter für Linien und Gleise: einzelne aussortieren oder nur bestimmte zeigen, bei Favoriten gespeichert, mit eigener Taste zum Ausschalten

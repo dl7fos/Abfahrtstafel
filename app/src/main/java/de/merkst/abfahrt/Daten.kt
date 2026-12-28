@@ -132,13 +132,20 @@ object Quelle {
         }
         return l.take(n)
     }
+    /** Alle Haltestellen im Umkreis von gut einem Kilometer, mit einer einzigen Anfrage. Auch hier geht der Standort nur gerundet hinaus. */
+    suspend fun stellen(lat: Double, lon: Double): List<Stelle> {
+        val la = (lat * 1000).roundToInt() / 1000.0; val lo = (lon * 1000).roundToInt() / 1000.0; val dy = 1.2 / 111.0; val dx = dy / cos(Math.toRadians(la)).coerceAtLeast(0.1)
+        val t = holen("/api/v1/map/stops", "min" to "${la - dy},${lo - dx}", "max" to "${la + dy},${lo + dx}", "language" to Sprache.kurz)
+        return deuten { zusammen(JSONArray(t)) }
+    }
     /** Fasst die Steige einer Haltestelle zusammen und sortiert nach Entfernung. */
-    fun haltestellen(a: JSONArray, lat: Double, lon: Double): List<Pair<Halt, Int>> = a.objekte().groupBy { einheitlich(it.getString("name")) }.map { (_, g) ->
+    fun haltestellen(a: JSONArray, lat: Double, lon: Double): List<Pair<Halt, Int>> = Ort(lat, lon, 0f).let { o -> zusammen(a).map { it.halt to it.meter(o) }.sortedBy { it.second } }
+    private fun zusammen(a: JSONArray): List<Stelle> = a.objekte().groupBy { einheitlich(it.getString("name")) }.map { (_, g) ->
         val alle = g.flatMap { o -> o.optJSONArray("modes").texte().map(Mittel::von) }.toSet()
         // Die kürzeste Kennung gehört meist zur ganzen Haltestelle statt zu einem Steig
         val o = g.sortedBy { it.getString("stopId").length }.maxBy { it.optJSONArray("modes")?.length() ?: 0 }
-        Halt(o.getString("stopId"), o.getString("name"), o.getDouble("lat"), o.getDouble("lon"), alle) to g.minOf { meter(lat, lon, it.getDouble("lat"), it.getDouble("lon")) }
-    }.sortedBy { it.second }
+        Stelle(Halt(o.getString("stopId"), o.getString("name"), o.getDouble("lat"), o.getDouble("lon"), alle), g.map { it.getDouble("lat") to it.getDouble("lon") })
+    }
 
     /** „S+U Berlin Hauptbahnhof“, „Berlin Hbf“ und „Berlin Hbf (tief)“ sind dieselbe Haltestelle. */
     private fun einheitlich(n: String) = n.lowercase().replace(Regex("^(s\\+u|s|u) |\\(tief\\)"), "").replace(Regex("\\bhbf\\b"), "hauptbahnhof").trim()
@@ -257,15 +264,27 @@ class Speicher(c: Context) {
     var gebiet: String
         get() = p.getString("gebiet", "nachbarn")!!
         set(v) = p.edit().putString("gebiet", v).apply()
+    /** Womit die App startet: "haltestellen", "tafel" oder "favoriten". */
+    var start: String
+        get() = p.getString("start", "haltestellen")!!
+        set(v) = p.edit().putString("start", v).apply()
+    /** Reihenfolge der Favoriten: false ist die eigene, true stellt den zuletzt genutzten nach oben. Die eigene Reihenfolge bleibt dabei erhalten. */
+    var zuletztOben: Boolean
+        get() = p.getBoolean("zuletztOben", false)
+        set(v) = p.edit().putBoolean("zuletztOben", v).apply()
     val laender: Set<String> get() = when (gebiet) { "de" -> setOf("DE"); "nachbarn" -> setOf("DE", "AT", "CH", "LI", "LU", "FR", "BE", "NL", "DK", "PL", "CZ"); else -> emptySet() }
 
     fun favoriten(): List<Halt> = JSONArray(p.getString("favoriten", "[]")).objekte().map(Halt::aus)
+    /** Die Favoriten so, wie sie zu sehen sind. Noch nie genutzte folgen in der eigenen Reihenfolge. */
+    fun favoritenGezeigt() = if (zuletztOben) favoriten().sortedByDescending { genutzt(it) } else favoriten()
+    fun genutzt(h: Halt) = p.getLong("genutzt:${h.schluessel}", 0)
+    fun genutzt(h: Halt, wann: Long) { if (istFavorit(h)) p.edit().putLong("genutzt:${h.schluessel}", wann).apply() }
     fun istFavorit(h: Halt) = favoriten().any { it.schluessel == h.schluessel }
     /** Liefert, ob der Halt danach Favorit ist. */
     fun favoritUmschalten(h: Halt): Boolean {
         val l = favoriten(); val drin = l.any { it.schluessel == h.schluessel }
         p.edit().putString("favoriten", JSONArray((if (drin) l.filter { it.schluessel != h.schluessel } else l + h).map { it.json() }).toString()).apply()
-        if (drin) Art.entries.forEach { filter(h, it, Filter.ALLES) }
+        if (drin) { Art.entries.forEach { filter(h, it, Filter.ALLES) }; p.edit().remove("genutzt:${h.schluessel}").apply() }
         return !drin
     }
     /** Schiebt einen Favoriten an den Platz [ziel], gezählt ab 0. Liefert den neuen Platz. */

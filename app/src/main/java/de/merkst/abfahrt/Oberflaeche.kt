@@ -1,6 +1,8 @@
 package de.merkst.abfahrt
 
 import android.Manifest
+import android.app.Activity
+import android.app.ActivityManager
 import android.app.AlertDialog
 import android.app.Application
 import android.content.ActivityNotFoundException
@@ -14,6 +16,7 @@ import android.location.Location
 import android.location.LocationManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
@@ -66,7 +69,36 @@ class App : Application() {
     val speicher by lazy { Speicher(this) }
     /** Letzter bekannter Standort, nur im Arbeitsspeicher. */
     var ort: Location? = null
-    override fun onCreate() { super.onCreate(); Sprache.laden(this); ansichtAnwenden() }
+    /** Die automatische Tafel ist an. Jede eigene Wahl schaltet sie bis zum nächsten Start ab. */
+    var automatik = false
+    var wache = Wache { speicher.favoritenGezeigt() }
+    private val zuSehen = HashSet<Activity>()
+    private var weg = false
+    internal var geschlossen = 0 // nur für die Tests
+    /** Die App öffnet selbst etwas anderes, etwa den Browser oder die Einstellungen von Android. Das zählt nicht als Verlassen. */
+    var kurzWeg = false
+    /** Zuletzt war die ganze App nicht zu sehen. Die Tafel entscheidet dann neu, statt beim alten Halt zu bleiben. */
+    var zurueckgekehrt = false
+    override fun onCreate() {
+        super.onCreate(); Sprache.laden(this); ansichtAnwenden()
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityStarted(a: Activity) {
+                val erste = zuSehen.isEmpty(); zuSehen += a; if (!erste) return
+                if (weg) zurueckgekehrt = true; weg = false; kurzWeg = false
+            }
+            override fun onActivityStopped(a: Activity) {
+                zuSehen -= a; if (zuSehen.isNotEmpty() || a.isChangingConfigurations || a.isFinishing) return
+                weg = true
+                // Wer mit der Abfahrtstafel startet, soll sie bei jedem Öffnen bekommen. Deshalb schließt sich die App dann beim Verlassen, auch wenn die Automatik gerade abgeschaltet ist. Geht nur der Bildschirm aus, bleibt sie, wo sie ist
+                if (speicher.start == "tafel" && !kurzWeg && getSystemService(PowerManager::class.java).isInteractive) { automatik = false; geschlossen++; getSystemService(ActivityManager::class.java).appTasks.forEach { it.finishAndRemoveTask() } }
+            }
+            override fun onActivityCreated(a: Activity, b: Bundle?) {}
+            override fun onActivityResumed(a: Activity) {}
+            override fun onActivityPaused(a: Activity) {}
+            override fun onActivitySaveInstanceState(a: Activity, b: Bundle) {}
+            override fun onActivityDestroyed(a: Activity) {}
+        })
+    }
     override fun onConfigurationChanged(k: android.content.res.Configuration) { super.onConfigurationChanged(k); Sprache.laden(this) }
     fun ansichtAnwenden() = AppCompatDelegate.setDefaultNightMode(when (speicher.ansicht) {
         "hell" -> AppCompatDelegate.MODE_NIGHT_NO; "dunkel" -> AppCompatDelegate.MODE_NIGHT_YES; else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
@@ -89,6 +121,8 @@ class Liste(private val s: Grundseite, private val was: String, private val schi
     override fun areContentsTheSame(a: Zeile, b: Zeile) = a == b
     override fun getChangePayload(a: Zeile, b: Zeile) = Unit
 }) {
+    /** Aus, solange die Reihenfolge sich von selbst ergibt. Danach die Liste neu aufbauen. */
+    var verschiebbar = true
     class Fach(val karte: LinearLayout, val oben: TextView, val unten: TextView, val warnung: TextView, val stern: View?) : RecyclerView.ViewHolder(karte)
     override fun onCreateViewHolder(p: ViewGroup, t: Int): Fach {
         val o = s.text("", 22f, true); val u = s.text("", 19f); val w = s.text("", 16f).apply { setTextColor(s.getColor(R.color.spaet)) }
@@ -114,6 +148,7 @@ class Liste(private val s: Grundseite, private val was: String, private val schi
             f.stern?.setOnClickListener { currentList.getOrNull(f.bindingAdapterPosition)?.let { weg(it.id) } }
         }
         val los = schieben ?: return
+        if (!verschiebbar) { entfernen?.let { weg -> ViewCompat.addAccessibilityAction(f.karte, tr("Aus Favoriten entfernen")) { _, _ -> weg(z.id); true } }; return }
         var finger = false
         @android.annotation.SuppressLint("ClickableViewAccessibility")
         f.karte.setOnTouchListener { _, t -> finger = t.actionMasked == android.view.MotionEvent.ACTION_DOWN || t.actionMasked == android.view.MotionEvent.ACTION_MOVE; false }
@@ -209,7 +244,7 @@ abstract class Grundseite : AppCompatActivity() {
     private var titel = ""
     private val zurueck = object : OnBackPressedCallback(false) { override fun handleOnBackPressed() { suchfeld.setText("") } }
 
-    private lateinit var aussen: LinearLayout
+    protected lateinit var aussen: LinearLayout; private set
     /** Hintergrund der ganzen Seite: blau bei den Haltestellen, sonst weiß. Offene Auswahllisten sind immer weiß. */
     protected var grund = R.color.grund
         set(f) { field = f; faerben(f) }
@@ -260,7 +295,7 @@ abstract class Grundseite : AppCompatActivity() {
     protected fun seite(t: String) {
         titel = t
         suchfeld = EditText(this).apply {
-            hint = tr("Halt suchen"); textSize = 19f; setTextColor(getColor(R.color.schrift)); setHintTextColor(getColor(R.color.schrift_leise)); setBackgroundResource(R.drawable.suchfeld); setPadding(dp(14), 0, dp(14), 0)
+            hint = tr("Durchsuchen"); textSize = 19f; setTextColor(getColor(R.color.schrift)); setHintTextColor(getColor(R.color.schrift_leise)); setBackgroundResource(R.drawable.suchfeld); setPadding(dp(14), 0, dp(14), 0)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_FLAG_CAP_WORDS; imeOptions = EditorInfo.IME_ACTION_SEARCH
             setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.s_suche, 0, 0, 0); compoundDrawablePadding = dp(8); compoundDrawableTintList = getColorStateList(R.color.schrift_leise)
             addTextChangedListener(object : TextWatcher {
@@ -336,9 +371,25 @@ abstract class Grundseite : AppCompatActivity() {
     protected fun sagen(t: String) { @Suppress("DEPRECATION") kopf.announceForAccessibility(t) }
     /** Kleiner Hinweis unter der Überschrift, etwa die Uhrzeit des letzten Abrufs. */
     protected fun stand(t: String) { if (stand.text.toString() != t) stand.text = t; stand.visibility = if (t.isEmpty() || auswahl != null) View.GONE else View.VISIBLE }
-    protected fun oeffnen(url: String) = try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (e: ActivityNotFoundException) { sagen(tr("Es ist kein Browser installiert.")) }
+    protected fun oeffnen(url: String) = try { app.kurzWeg = true; startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (e: ActivityNotFoundException) { sagen(tr("Es ist kein Browser installiert.")) }
     private fun tastaturZu() = getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(suchfeld.windowToken, 0)
     protected val sucht get() = trefferListe.visibility == View.VISIBLE
+    /** Gerade läuft eine Suche oder eine Auswahl. Dann darf sich darunter nichts von selbst ändern. */
+    protected val beschaeftigt get() = auswahl != null || suchfeld.text.isNotEmpty()
+    /** Die drei Reiter der Startseite. */
+    protected fun reiterzeile(f: (Int) -> Unit) = LinearLayout(this).apply {
+        listOf(tr("Umgebung") to R.drawable.s_umgebung, tr("Favoriten") to R.drawable.s_stern, tr("Einstellungen") to R.drawable.s_einstellungen).forEachIndexed { i, (n, s) ->
+            val r = TextView(context).apply {
+                text = n; textSize = 14f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER; minHeight = dp(52); setPadding(dp(2), dp(4), dp(2), dp(4)); maxLines = 1
+                setTextColor(getColorStateList(R.color.reiter_schrift)); setCompoundDrawablesRelativeWithIntrinsicBounds(0, s, 0, 0); compoundDrawableTintList = getColorStateList(R.color.reiter_schrift)
+                setBackgroundResource(R.drawable.reiter); isClickable = true; isFocusable = true; setOnClickListener { f(i) }
+            }
+            ViewCompat.setAccessibilityDelegate(r, object : AccessibilityDelegateCompat() {
+                override fun onInitializeAccessibilityNodeInfo(v: View, n: AccessibilityNodeInfoCompat) { super.onInitializeAccessibilityNodeInfo(v, n); n.roleDescription = tr("Reiter {0} von 3", i + 1) }
+            })
+            addView(r, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
+        }
+    }
 
     private var gesucht = ""
     private fun suchen(t: String, sofort: Boolean = false) {
@@ -399,8 +450,7 @@ abstract class Grundseite : AppCompatActivity() {
 }
 
 class MainActivity : Grundseite() {
-    private val namen by lazy { listOf(tr("Umgebung"), tr("Favoriten"), tr("Einstellungen")) }
-    private val reiter = ArrayList<TextView>()
+    private lateinit var reiter: LinearLayout
     private lateinit var umgebung: LinearLayout
     private lateinit var hinweis: TextView
     private lateinit var erlauben: View
@@ -414,16 +464,22 @@ class MainActivity : Grundseite() {
     private lateinit var rueck: android.widget.Button
     /** Der zuletzt entfernte Favorit mit Platz und Filtern, solange die Liste offen ist. */
     private var entfernt: Triple<Halt, Int, Map<Art, Filter>>? = null
+    private var entferntGenutzt = 0L
+    /** Das Startbild mit der großen Lok, solange die nächste Haltestelle noch nicht feststeht. */
+    private var startbild: View? = null
+    private var startJob: Job? = null
+    private var gezeigt = emptyList<Halt>()
     private var nah = emptyList<Pair<Halt, Int>>()
     private var aktiv = 0
     private var job: Job? = null
     private val erlaubnis = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { orten() }
+    private val genauErlaubnis = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { orten(); if (!genau()) AlertDialog.Builder(this).setMessage(tr("Ohne den genauen Standort startet die App weiter mit den Haltestellen. Freigeben lässt er sich in Android unter „Apps“, „Abfahrtstafel“, „Berechtigungen“.")).setPositiveButton("OK", null).show() }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         seite(tr("Haltestellen in der Nähe"))
         nahListe = Liste(this, tr("Abfahrten anzeigen")) { startActivity(TafelActivity.absicht(this, nah[it].first)) }
-        favListe = Liste(this, tr("Abfahrten anzeigen"), ::schieben, ::entfernen) { startActivity(TafelActivity.absicht(this, app.speicher.favoriten()[it])) }
+        favListe = Liste(this, tr("Abfahrten anzeigen"), ::schieben, ::entfernen) { gezeigt.getOrNull(it)?.let { h -> startActivity(TafelActivity.absicht(this, h)) } }
         hinweis = text("").apply { setPadding(dp(16), dp(6), dp(16), dp(10)) }
         erlauben = knopf(tr("Standort freigeben"), R.drawable.s_ort) { freigeben() }.apply { visibility = View.GONE }
         umgebung = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(hinweis); addView(erlauben, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { marginStart = dp(12); marginEnd = dp(12) }); addView(liste(nahListe), LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f)) }
@@ -436,19 +492,53 @@ class MainActivity : Grundseite() {
             addView(flach(knopf(tr("Aktualisieren"), R.drawable.s_neu) { orten(ansagen = true) }), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
             addView(kopierknopf(), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
         }
-        unten.addView(leiste, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) }); reiterleiste()
-        aktiv = b?.getInt("reiter") ?: 0; zeigen(aktiv)
-        if (b == null && !darf()) erlaubnis.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) else orten()
+        unten.addView(leiste, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) }); reiter = reiterzeile(::zeigen); unten.addView(reiter)
+        val start = app.speicher.start; favListe.verschiebbar = !app.speicher.zuletztOben
+        aktiv = b?.getInt("reiter") ?: if (start == "favoriten") 1 else 0; zeigen(aktiv); title = kopf.text
+        onBackPressedDispatcher.addCallback(this, startZurueck)
+        if (start == "tafel" && genau() && (b == null || b.getBoolean("startet"))) automatik()
+        else if (b == null && !darf()) erlaubnis.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) else orten()
     }
-    override fun onSaveInstanceState(b: Bundle) { b.putInt("reiter", aktiv); super.onSaveInstanceState(b) }
-    override fun onStop() { rueckZeigen(null); super.onStop() }
-    override fun onStart() { super.onStart(); favoritenZeigen(); if (erlauben.visibility == View.VISIBLE && darf()) orten() }
+    override fun onSaveInstanceState(b: Bundle) { b.putInt("reiter", aktiv); b.putBoolean("startet", startbild != null); super.onSaveInstanceState(b) }
+    override fun onStop() { rueckZeigen(null); if (startbild == null) title = kopf.text; super.onStop(); if (startJob?.isActive != true) startbildWeg() }
+    override fun onStart() {
+        super.onStart(); favoritenZeigen()
+        if (startbild == null) { app.automatik = false; if (darf() && (erlauben.visibility == View.VISIBLE || (nah.isEmpty() && job?.isActive != true))) orten() }
+    }
+    override fun onNewIntent(i: Intent) { super.onNewIntent(i); if (i.hasExtra("reiter")) { zeigen(i.getIntExtra("reiter", 0)); title = kopf.text } }
+
+    private fun genau() = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    private val startZurueck = object : OnBackPressedCallback(false) { override fun handleOnBackPressed() = startAbbrechen("") }
+    /** Start mit der Abfahrtstafel: Startbild zeigen, den Standort abwarten, die nächste Haltestelle öffnen. Klappt das nicht, geht es mit der Liste weiter. */
+    private fun automatik() {
+        app.automatik = true; app.wache = Wache { app.speicher.favoritenGezeigt() }
+        val bild = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setBackgroundColor(getColor(R.color.blau_grund)); setPadding(dp(24), dp(24), dp(24), dp(24)); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            addView(ImageView(context).apply { setImageResource(R.drawable.logo_lok); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }, LinearLayout.LayoutParams(dp(280), dp(280)))
+            addView(text(tr("Standort wird ermittelt"), 25f, true).apply { gravity = Gravity.CENTER; isFocusable = true }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+        startbild = bild; aussen.visibility = View.INVISIBLE; title = "Abfahrtstafel"; addContentView(bild, ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)); startZurueck.isEnabled = true
+        startJob = lifecycleScope.launch {
+            var bester: Ort? = null; val fertig = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val ortung = Ortung(this@MainActivity) { o -> if (bester.let { it == null || o.genau <= it.genau }) bester = o; if (o.genau <= 60) fertig.complete(Unit) }
+            try { if (!ortung.an()) { startAbbrechen(tr("Der Standort ist gerade nicht verfügbar. Bitte prüfen, ob der Standort in Android eingeschaltet ist.")); return@launch }; withTimeoutOrNull(10_000) { fertig.await() } } finally { ortung.aus() }
+            val o = bester
+            if (o == null || o.genau > Wache.UNGENAU) { startAbbrechen(tr("Der genaue Standort ist noch nicht bekannt.")); return@launch }
+            try { app.wache.merken(o, Quelle.stellen(o.lat, o.lon)) } catch (e: IOException) { startAbbrechen(tr("Keine Verbindung zum Fahrplandienst.")); return@launch }
+            val h = app.wache.erste(o)
+            if (h == null) startAbbrechen(tr("Im Umkreis von einem Kilometer gibt es keine Haltestelle."))
+            else { startZurueck.isEnabled = false; startActivity(TafelActivity.absicht(this@MainActivity, h).putExtra("automatik", true).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)) }
+        }
+    }
+    private fun startbildWeg() { val b = startbild ?: return; startbild = null; startZurueck.isEnabled = false; (b.parent as ViewGroup).removeView(b); aussen.visibility = View.VISIBLE; title = kopf.text }
+    /** Weiter mit der Haltestellenliste, [grund] steht unter der Überschrift. */
+    private fun startAbbrechen(grund: String) { app.automatik = false; startbildWeg(); if (grund.isNotEmpty()) { stand(grund); sagen(grund) }; orten(); startJob?.cancel() }
 
     private fun darf() = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION).any { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
     private fun freigeben() {
         // Nach zweimaligem Ablehnen fragt Android nicht mehr, dann hilft nur der Weg über die App-Einstellungen
         if (shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION)) erlaubnis.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-        else startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+        else { app.kurzWeg = true; startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) }
     }
     private fun melden(t: String, sagen: Boolean = false) { hinweis.text = t; hinweis.visibility = if (t.isEmpty()) View.GONE else View.VISIBLE; if (sagen && t.isNotEmpty()) sagen(t) }
 
@@ -465,6 +555,7 @@ class MainActivity : Grundseite() {
                 nah = Quelle.umgebung(o.latitude, o.longitude)
                 nahListe.submitList(nah.map { (h, m) -> Zeile(h.id, h.name, "${Worte.entfernung(m)}  ${Worte.mittel(h)}", "${h.name}. ${Worte.entfernung(m)}. ${Worte.mittel(h)}", ton = Ton.BLAU) })
                 melden(if (nah.isEmpty()) tr("Im Umkreis von 18 Kilometern gibt es keine Haltestelle.") else "")
+                if (aktiv == 0) stand("")
                 if (ansagen) sagen(tr("Aktualisiert."))
             } catch (e: IOException) { melden(tr("Keine Verbindung zum Fahrplandienst."), ansagen) }
         }
@@ -500,50 +591,34 @@ class MainActivity : Grundseite() {
         favRoller.postDelayed({ sagen(ansage) }, 300)
     } }
     private fun entfernen(id: String) {
-        val s = app.speicher; val l = s.favoriten(); val platz = l.indexOfFirst { it.id == id }; val h = l.getOrNull(platz) ?: return
-        val filter = Art.entries.associateWith { s.filter(h, it) }
+        val s = app.speicher; val platz = s.favoriten().indexOfFirst { it.id == id }; val h = s.favoriten().getOrNull(platz) ?: return; val zeile = gezeigt.indexOfFirst { it.id == id }
+        val filter = Art.entries.associateWith { s.filter(h, it) }; entferntGenutzt = s.genutzt(h)
         s.favoritUmschalten(h); rueckZeigen(Triple(h, platz, filter))
-        neuZeigen(platz.coerceAtMost(l.size - 2), tr("{0} aus den Favoriten entfernt. „Rückgängig“ steht unter der Liste.", h.name))
+        neuZeigen(zeile.coerceAtMost(s.favoriten().size - 1), tr("{0} aus den Favoriten entfernt. „Rückgängig“ steht unter der Liste.", h.name))
     }
     private fun zurueckholen() {
         val (h, platz, filter) = entfernt ?: return; val s = app.speicher; rueckZeigen(null)
-        if (!s.istFavorit(h)) { s.favoritUmschalten(h); s.favoritSchieben(s.favoriten().size - 1, platz); for ((a, f) in filter) s.filter(h, a, f) }
-        neuZeigen(platz, tr("{0} ist wieder Favorit.", h.name))
+        if (!s.istFavorit(h)) { s.favoritUmschalten(h); s.favoritSchieben(s.favoriten().size - 1, platz); for ((a, f) in filter) s.filter(h, a, f); if (entferntGenutzt > 0) s.genutzt(h, entferntGenutzt) }
+        neuZeigen(s.favoritenGezeigt().indexOfFirst { it.id == h.id }, tr("{0} ist wieder Favorit.", h.name))
     }
     private fun rueckZeigen(e: Triple<Halt, Int, Map<Art, Filter>>?) { entfernt = e; rueck.visibility = if (e == null) View.GONE else View.VISIBLE; if (e != null) rueck.text = tr("Rückgängig: {0}", e.first.name) }
     private fun favoritenZeigen(danach: (() -> Unit)? = null) {
-        val l = app.speicher.favoriten(); favLeer.visibility = if (l.isEmpty()) View.VISIBLE else View.GONE
+        val l = app.speicher.favoritenGezeigt(); val oben = gezeigt.firstOrNull()?.id; gezeigt = l; favLeer.visibility = if (l.isEmpty()) View.VISIBLE else View.GONE
         favListe.submitList(l.map { h ->
             val n = h.name + if (h.ort.isEmpty()) "" else ", ${h.ort}"; val u = Worte.filter(Art.entries.associateWith { app.speicher.filter(h, it) }).ifEmpty { Worte.mittel(h) }
             Zeile(h.id, n, u, listOf(n, u).filter { it.isNotEmpty() }.joinToString(". "), ton = Ton.BLAU)
-        }) { danach?.invoke() }
+        }) { if (danach != null) danach() else if (app.speicher.zuletztOben && oben != l.firstOrNull()?.id) favRoller.scrollToPosition(0) }
     }
     private fun zeigen(n: Int) {
-        auswahlSchliessen(); if (n != aktiv) rueckZeigen(null)
+        auswahlSchliessen(); if (n != aktiv) { rueckZeigen(null); stand("") }
         if (n == 1) favoritenZeigen()
         grund = if (n == 2) R.color.grund else R.color.blau_grund
         aktiv = n; ueberschrift(listOf(tr("Haltestellen in der Nähe"), tr("Favoriten"), tr("Einstellungen"))[n])
         listOf(umgebung, favoriten, optionen).forEachIndexed { i, v -> v.visibility = if (i == n) View.VISIBLE else View.GONE }
-        reiter.forEachIndexed { i, r -> r.isSelected = i == n }
+        for (i in 0 until reiter.childCount) reiter.getChildAt(i).isSelected = i == n
         leiste.visibility = if (n == 2) View.GONE else View.VISIBLE; leiste.getChildAt(0).visibility = if (n == 0) View.VISIBLE else View.GONE
     }
     override fun kopie() = kopf.text.toString() + "\n\n" + (if (aktiv == 1) favListe else nahListe).currentList.joinToString("\n\n") { it.kopie }
-
-    private fun reiterleiste() {
-        val l = LinearLayout(this)
-        listOf(R.drawable.s_umgebung, R.drawable.s_stern, R.drawable.s_einstellungen).forEachIndexed { i, s ->
-            val r = TextView(this).apply {
-                text = namen[i]; textSize = 14f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER; minHeight = dp(52); setPadding(dp(2), dp(4), dp(2), dp(4)); maxLines = 1
-                setTextColor(getColorStateList(R.color.reiter_schrift)); setCompoundDrawablesRelativeWithIntrinsicBounds(0, s, 0, 0); compoundDrawableTintList = getColorStateList(R.color.reiter_schrift)
-                setBackgroundResource(R.drawable.reiter); isClickable = true; isFocusable = true; setOnClickListener { zeigen(i) }
-            }
-            ViewCompat.setAccessibilityDelegate(r, object : AccessibilityDelegateCompat() {
-                override fun onInitializeAccessibilityNodeInfo(v: View, n: AccessibilityNodeInfoCompat) { super.onInitializeAccessibilityNodeInfo(v, n); n.roleDescription = tr("Reiter {0} von 3", i + 1) }
-            })
-            reiter += r; l.addView(r, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
-        }
-        unten.addView(l)
-    }
 
     private fun zuruecksetzen() {
         val n = app.speicher.eigeneAuswahlen; val b = AlertDialog.Builder(this).setTitle(tr("Verkehrsmittel zurücksetzen"))
@@ -552,12 +627,19 @@ class MainActivity : Grundseite() {
             .setPositiveButton(tr("Zurücksetzen")) { _, _ -> app.speicher.auswahlZuruecksetzen(); sagen(tr("Zurückgesetzt. Für alle Haltestellen gilt die globale Auswahl.")) }.setNegativeButton(tr("Abbrechen"), null).show()
     }
 
+    private fun automatikErklaeren() = AlertDialog.Builder(this).setMessage(tr("Die App startet künftig mit der Abfahrtstafel der nächsten Haltestelle und wechselt mit dem Standort. Dabei bleibt der Bildschirm an. Zurück oder Favoriten beenden die Automatik bis zum nächsten Start. Beim Verlassen schließt sich die App. Das gilt, bis unter „Starten mit“ etwas anderes gewählt wird.")).setPositiveButton("OK", null)
+        .setOnDismissListener { if (!genau()) genauErlaubnis.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }.show()
+
     private fun einstellungen() = ScrollView(this).apply {
         val l = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, dp(16), dp(16)) }; addView(l)
         fun titel(t: String) = l.addView(text(t, 21f, true).apply { ViewCompat.setAccessibilityHeading(this, true) }, abstand(6))
         fun wahl(e: List<Pair<String, String>>, jetzt: String, f: (String) -> Unit) = RadioGroup(context).also { g -> l.addView(g, abstand()); for ((w, n) in e) g.addView(AppCompatRadioButton(context).apply {
             id = View.generateViewId(); text = n; textSize = 18f; minHeight = dp(56); setPadding(dp(12), 0, dp(12), 0); setBackgroundResource(R.drawable.karte); isChecked = w == jetzt; setOnClickListener { f(w) }
         }, RadioGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) }) }
+        titel(tr("Starten mit"))
+        wahl(listOf("haltestellen" to tr("Haltestellen in der Nähe"), "tafel" to tr("Nächste Abfahrtstafel, wechselt mit dem Standort"), "favoriten" to tr("Favoriten")), app.speicher.start) { val neu = it != app.speicher.start; app.speicher.start = it; if (neu && it == "tafel") automatikErklaeren() }
+        titel(tr("Reihenfolge der Favoriten"))
+        wahl(listOf("eigene" to tr("Eigene Reihenfolge"), "zuletzt" to tr("Zuletzt genutzte oben")), if (app.speicher.zuletztOben) "zuletzt" else "eigene") { w -> app.speicher.zuletztOben = w == "zuletzt"; favListe.verschiebbar = w != "zuletzt"; favRoller.recycledViewPool.clear(); favRoller.adapter = favListe; favoritenZeigen() }
         titel(tr("Ansicht"))
         wahl(listOf("auto" to tr("Automatisch, wie das Gerät"), "hell" to tr("Hell"), "dunkel" to tr("Dunkel")), app.speicher.ansicht) { app.speicher.ansicht = it; app.ansichtAnwenden() }
         titel(tr("Suchgebiet"))
@@ -607,13 +689,22 @@ class TafelActivity : Grundseite() {
     private val filterAus = HashMap<Art, View>()
     private val arten = ArrayList<TextView>()
     private lateinit var rolle: RecyclerView
+    /** Diese Tafel folgt dem Standort. */
+    private var automatik = false
+    /** Beim nächsten Standort neu entscheiden, etwa nach dem Entsperren. */
+    private var frisch = false
+    private var wechselJob: Job? = null
+    private var gescheitert = 0L
+    private val ortung by lazy { Ortung(this, ::standort) }
     override val optionenFuer get() = halt
 
     override fun onCreate(b: Bundle?) {
-        halt = Halt.aus(JSONObject(intent.getStringExtra("halt")!!))
+        halt = Halt.aus(JSONObject(b?.getString("halt") ?: intent.getStringExtra("halt")!!))
+        automatik = b?.getBoolean("automatik") ?: intent.getBooleanExtra("automatik", false); app.automatik = automatik
+        if (!automatik && b == null) app.speicher.genutzt(halt, System.currentTimeMillis())
         super.onCreate(b)
         for (a in Art.entries) filter[a] = b?.getString("filter$a")?.let(Filter::aus) ?: app.speicher.filter(halt, a)
-        seite(halt.name + if (halt.ort.isEmpty()) "" else ", ${halt.ort}")
+        seite(name())
         liste = Liste(this, tr("Fahrt anzeigen")) { i -> startActivity(FahrtActivity.absicht(this, abfahrten[i], halt)) }
         leer = text(tr("Abfahrten werden geladen")).apply { setPadding(dp(16), dp(6), dp(16), dp(10)) }
         ankunft = b?.getBoolean("ankunft") ?: false
@@ -645,14 +736,46 @@ class TafelActivity : Grundseite() {
         unten.addView(LinearLayout(this).apply {
             for (k in listOf(stern, mehr, turm(tr("Neu laden"), tr("Aktualisieren"), R.drawable.s_neu) { laden(ansagen = true) }, turm(tr("Kopieren"), tr("Kopieren"), R.drawable.s_kopieren) { kopieren() })) addView(k, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        // Als Startseite braucht die Tafel auch die Wege zu Favoriten und Einstellungen. Jeder davon beendet die Automatik
+        if (automatik) { unten.addView(reiterzeile { i -> automatikAus(); startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("reiter", i)) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(6) }); window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); if (b == null && app.wache.unsicher) sagenNachStart(tr("Weitere Haltestellen in der Nähe")) else if (b != null) frisch = true }
         sternZeigen(); filterBeschriften()
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { if (!sucht) laden(); delay(60_000) } } }
     }
+    private fun name() = halt.name + if (halt.ort.isEmpty()) "" else ", ${halt.ort}"
+    private fun sagenNachStart(t: String) { kopf.postDelayed({ sagen(t) }, 1500) }
+    private fun automatikAus() { automatik = false; app.automatik = false; ortung.aus(); window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    override fun onStart() {
+        super.onStart()
+        if (automatik && !app.automatik) automatikAus() // Inzwischen wurde selbst gewählt
+        if (automatik) { if (app.zurueckgekehrt) frisch = true; ortung.an() }
+        app.zurueckgekehrt = false
+    }
+    /** Ein neuer Standort. Solange gesucht oder ausgewählt wird, bleibt die Tafel stehen, der nächste Standort kommt gleich. */
+    private fun standort(o: Ort) {
+        if (!automatik || beschaeftigt || wechselJob?.isActive == true || o.genau > Wache.UNGENAU) return
+        val w = app.wache; val neuStart = frisch; if (!neuStart && w.faehrt(o)) return
+        wechselJob = lifecycleScope.launch {
+            if (w.fragen(o)) {
+                if (android.os.SystemClock.elapsedRealtime() - gescheitert < 15_000) return@launch
+                try { w.merken(o, Quelle.stellen(o.lat, o.lon)); gescheitert = 0 } catch (e: IOException) { gescheitert = android.os.SystemClock.elapsedRealtime(); return@launch }
+            }
+            if (!automatik || beschaeftigt || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@launch
+            frisch = false; val h = if (neuStart) w.erste(o) else w.weiter(o)
+            if (h != null && h.id != halt.id && h.name != halt.name) wechseln(h)
+        }
+    }
+    /** Zeigt eine andere Haltestelle auf derselben Seite. TalkBack bekommt nur den Namen. */
+    private fun wechseln(h: Halt) {
+        halt = h; job?.cancel(); listenJob?.cancel(); listenGeholt = false; ankunft = false; seiten = 1; weiter = null; abfahrten = emptyList(); ohneGleis = 0; ansageOffen = false
+        for (a in Art.entries) { filter[a] = app.speicher.filter(h, a); bekannt.getValue(a).clear() }
+        ueberschrift(name()); artZeigen(); filterBeschriften(); sternZeigen(); optionenBeschriften(); zeigen(); stand(""); leer.text = tr("Abfahrten werden geladen"); rolle.scrollToPosition(0)
+        sagen(name()); laden()
+    }
     private fun sternZeigen() { val ja = app.speicher.istFavorit(halt); stern.contentDescription = if (ja) tr("Favorit entfernen") else tr("Als Favorit merken"); stern.setCompoundDrawablesRelativeWithIntrinsicBounds(0, if (ja) R.drawable.s_stern else R.drawable.s_stern_leer, 0, 0) }
     override fun optionenGeaendert() { seiten = 1; laden(ansagen = true) }
-    override fun onSaveInstanceState(b: Bundle) { b.putBoolean("ankunft", ankunft); for ((a, f) in filter) b.putString("filter$a", f.text()); super.onSaveInstanceState(b) }
+    override fun onSaveInstanceState(b: Bundle) { b.putBoolean("ankunft", ankunft); b.putString("halt", halt.json().toString()); b.putBoolean("automatik", automatik); for ((a, f) in filter) b.putString("filter$a", f.text()); super.onSaveInstanceState(b) }
     /** Ankünfte gelten nur für den Moment: Wer die Seite verlässt, sieht danach wieder die Abfahrten. */
-    override fun onStop() { if (ankunft && !isChangingConfigurations) { umschalten(false, still = true); ansageOffen = true }; super.onStop() }
+    override fun onStop() { if (ankunft && !isChangingConfigurations) { umschalten(false, still = true); ansageOffen = true }; ortung.aus(); title = name(); super.onStop() }
     private fun artZeigen() {
         arten.forEachIndexed { i, t -> t.isSelected = (i == 1) == ankunft }
         rolle.setBackgroundColor(getColor(if (ankunft) R.color.grund else R.color.gelb_grund))
@@ -729,7 +852,7 @@ class TafelActivity : Grundseite() {
                     var n = 0
                     do { val t = Quelle.abfahrten(halt, fort, weiter, menge, art); merken(t.abfahrten); abfahrten = (abfahrten + passend(t.abfahrten)).distinctBy { it.fahrt to it.zeit.plan }; ohneGleis += ohne(t.abfahrten); weiter = t.weiter; seiten++; n++ } while (abfahrten.size == vorher && weiter != null && n < 3)
                 } else { val t = Quelle.abfahrten(halt, fort, n = (menge * seiten).coerceAtMost(240), ankunft = art); merken(t.abfahrten); abfahrten = passend(t.abfahrten); ohneGleis = ohne(t.abfahrten); weiter = t.weiter }
-                zeigen(); stand(tr("{0}, Stand {1} Uhr", if (art) tr("Ankünfte") else tr("Abfahrten"), java.text.SimpleDateFormat("HH:mm", Sprache.ort).format(java.util.Date())).let { if (aus.isEmpty()) it else tr("{0}, Auswahl aktiv", it) } + when (ohneGleis) { 0 -> ""; 1 -> "\n" + tr("Eine Fahrt mit unbekanntem Gleis ist ausgeblendet"); else -> "\n" + tr("{0} Fahrten mit unbekanntem Gleis sind ausgeblendet", ohneGleis) })
+                zeigen(); stand(tr("{0}, Stand {1} Uhr", if (art) tr("Ankünfte") else tr("Abfahrten"), java.text.SimpleDateFormat("HH:mm", Sprache.ort).format(java.util.Date())).let { if (aus.isEmpty()) it else tr("{0}, Auswahl aktiv", it) } + when (ohneGleis) { 0 -> ""; 1 -> "\n" + tr("Eine Fahrt mit unbekanntem Gleis ist ausgeblendet"); else -> "\n" + tr("{0} Fahrten mit unbekanntem Gleis sind ausgeblendet", ohneGleis) } + if (automatik && app.wache.unsicher) "\n" + tr("Weitere Haltestellen in der Nähe") else "")
                 if (mehr) sagen(tr("{0} weitere Fahrten.", abfahrten.size - vorher)) else if (ansageOffen) sagen((if (art) tr("Ankünfte.") else tr("Abfahrten.")) + Worte.filter(jetzt).let { if (it.isEmpty()) "" else " $it." } + if (abfahrten.isEmpty()) " ${leer.text}" else "")
                 ansageOffen = false
             } catch (e: IOException) {
@@ -806,10 +929,16 @@ private fun ueber() = listOf(
 
 private fun anleitung() = listOf(
     tr("Haltestellen: Unter „Umgebung“ stehen die zehn nächsten Haltestellen. Andere findet das Suchfeld ab drei Buchstaben. Antippen öffnet die Tafel einer Haltestelle."),
+    tr("Starten mit: In den Einstellungen lässt sich wählen, womit die App beginnt: mit den Haltestellen in der Nähe, mit der nächsten Abfahrtstafel oder mit den Favoriten."),
+    tr("Nächste Abfahrtstafel: Die App ermittelt den Standort und öffnet gleich die Tafel der nächsten Haltestelle. Sie wechselt von selbst, sobald eine andere Haltestelle erreicht ist, TalkBack nennt dann den Namen. Während der Fahrt bleibt die Tafel stehen und wechselt erst, wenn Bus oder Bahn an einer Haltestelle hält. So lässt sich eine Fahrt mitverfolgen. Als Signal zum Aussteigen taugt das nicht: Der Name kommt erst beim Halten, und an Haltestellen ohne Halt bleibt die App still."),
+    tr("Automatik beenden: Zurück, die Reiter unten oder eine selbst gewählte Haltestelle beenden die Automatik bis zum nächsten Start der App. Solange sie läuft, bleibt der Bildschirm an, das braucht mehr Akku. Mit dieser Einstellung schließt sich die App beim Verlassen immer ganz, auch wenn die Automatik gerade beendet ist. Das nächste Öffnen beginnt deshalb wieder mit der nächsten Haltestelle. Nach der Ein-Aus-Taste ist die App noch da und sucht neu."),
+    tr("Tipp: Favoriten werden bevorzugt. Liegen mehrere Haltestellen dicht beieinander, öffnet sich die Tafel des Favoriten. Bei mehreren Favoriten gilt deren Reihenfolge in der Liste. Ist kein Favorit dabei, steht unter der Überschrift „Weitere Haltestellen in der Nähe“."),
+    tr("Grenzen der Automatik: Zwischen hohen Häusern ist der Standort ungenau, dann kann die Nachbarhaltestelle erscheinen. Hält der Bus an einer Ampel neben einer Haltestelle, wechselt die Tafel ebenfalls. Im Tunnel fehlt der Standort, dort bleibt die letzte Tafel stehen. Ohne genauen Standort oder ohne Haltestelle im Umkreis von einem Kilometer erscheint die Haltestellenliste."),
     tr("Abfahrt und Ankunft: Die Tafel zeigt zuerst die Abfahrten. Der Schalter „Ankunft“ zeigt, was ankommt und woher, auch Fahrten, die hier enden. In der hellen Ansicht sind Haltestellen blau, Abfahrten gelb und Ankünfte weiß, die beiden letzten wie bei den Aushängen am Bahnhof. In der dunklen Ansicht haben Abfahrten gelbe Schrift. Nach dem Verlassen der Seite erscheinen wieder die Abfahrten."),
     tr("Fahrt: Antippen eines Eintrags zeigt alle Halte der Fahrt. Jeder Halt führt zu seiner eigenen Tafel."),
     tr("Zurück: Die runde Schaltfläche oben links geht eine Seite zurück. Gedrückt halten führt direkt zur Haltestellenauswahl. Dabei füllt sich ein Ring um die Schaltfläche. Mit TalkBack: doppeltippen und halten."),
     tr("Favoriten: „Als Favorit merken“ steht unten in jeder Tafel. Unter „Favoriten“ lässt sich die Reihenfolge ändern, durch Halten und Ziehen oder mit den Aktionen von TalkBack. Der Stern rechts entfernt einen Favoriten, mit TalkBack geht das ebenfalls über die Aktionen. Danach steht unter der Liste „Rückgängig“."),
+    tr("Reihenfolge der Favoriten: In den Einstellungen lässt sie sich umschalten. Mit „Zuletzt genutzte oben“ steht immer der zuletzt geöffnete Favorit an erster Stelle, Verschieben entfällt dann. Von der Automatik geöffnete Tafeln zählen dabei nicht. Zurückgeschaltet auf „Eigene Reihenfolge“ gilt wieder die vorige."),
     tr("Verkehrsmittel: Die Schaltfläche neben dem Suchfeld legt fest, was an einer Haltestelle erscheint. In den Einstellungen geht das für alle Haltestellen."),
     tr("Linien und Gleise: Über der Liste stehen zwei Filter, sobald es mehrere Linien oder Gleise gibt. Jeder öffnet eine Liste mit Schaltern. Ganz oben schaltet einer alle ein oder aus. Bleibt er an, lassen sich einzelne Einträge aussortieren. Ist er aus, erscheint nur, was danach eingeschaltet wird. Halten eines Eintrags wählt nur diesen. „Fertig“, Zurück und jede andere Schaltfläche schließen die Liste und übernehmen die Auswahl. Die Schaltfläche neben einem aktiven Filter schaltet ihn wieder aus. Bei Favoriten bleiben die Filter gespeichert, sonst gelten sie bis zum Verlassen der Tafel. Nicht jeder Betreiber nennt Gleise, dafür gibt es den Eintrag „Gleis unbekannt“."),
     tr("Zeiten: Zu jeder Fahrt steht die Uhrzeit. Bis 90 Minuten im Voraus steht dahinter, wie lange es noch dauert. An anderen Tagen steht der Tag davor, zum Beispiel morgen oder übermorgen."),

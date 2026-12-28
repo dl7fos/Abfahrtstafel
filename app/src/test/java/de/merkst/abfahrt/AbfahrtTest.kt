@@ -119,7 +119,7 @@ class AbfahrtTest {
     private fun warten(f: () -> Boolean) { val ende = System.currentTimeMillis() + 15000; while (!f() && System.currentTimeMillis() < ende) { Thread.sleep(20); shadowOf(Looper.getMainLooper()).idle() }; assertTrue("Zeit abgelaufen", f()); shadowOf(Looper.getMainLooper()).idle() }
     private fun alle(v: View): List<View> = listOf(v) + if (v is ViewGroup) (0 until v.childCount).flatMap { alle(v.getChildAt(it)) } else emptyList()
     private fun sichtbar(a: android.app.Activity) = alle(a.window.decorView).filter { it.isShown }
-    private fun knopf(a: android.app.Activity, t: String) = sichtbar(a).first { it.isClickable && ((it as? TextView)?.text?.toString() == t || it.contentDescription?.toString() == t) }
+    private fun knopf(a: android.app.Activity, t: String) = sichtbar(a).first { it.isClickable && it !is android.widget.RadioButton && ((it as? TextView)?.text?.toString() == t || it.contentDescription?.toString() == t) }
     private fun karten(a: android.app.Activity) = sichtbar(a).filterIsInstance<RecyclerView>().flatMap { r -> (0 until r.childCount).map { r.getChildAt(it) } }
     private fun legen(a: android.app.Activity) { val d = c.resources.displayMetrics; a.window.decorView.apply { measure(View.MeasureSpec.makeMeasureSpec(d.widthPixels, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(d.heightPixels, View.MeasureSpec.EXACTLY)); layout(0, 0, measuredWidth, measuredHeight) } }
     private fun bild(a: android.app.Activity, n: String) {
@@ -344,6 +344,102 @@ class AbfahrtTest {
     @Test fun rahmenOhneTalkBack() {
         standort(); val a = Robolectric.buildActivity(MainActivity::class.java).setup().get(); warten { legen(a); karten(a).isNotEmpty() }
         assertTrue(sichtbar(a).filter { it is ViewGroup && it !is RecyclerView && it.isFocusable && it.isImportantForAccessibility && it.contentDescription == null }.toString(), sichtbar(a).none { it is ViewGroup && it !is RecyclerView && it !is android.widget.ScrollView && it.isFocusable && it.isImportantForAccessibility && it.contentDescription == null }); a.finish()
+    }
+    // Automatik
+    private fun halt(n: String, lat: Double, lon: Double = 8.7) = Halt("de:06534:$n", n, lat, lon)
+    private fun stelle(h: Halt) = Stelle(h, listOf(h.lat to h.lon))
+    /** Ein Grad Breite sind rund 111 Kilometer, also [m] Meter nach Norden. */
+    private fun nord(m: Int, genau: Float = 10f, tempo: Float? = 0f) = Ort(50.0 + m / 111_195.0, 8.7, genau, tempo)
+    @Test fun wacheEntscheidet() {
+        fun h(n: String, m: Int) = halt(n, 50.0 + m / 111_195.0)
+        val a = h("100", 0); val b = h("200", 400); val nah = h("300", 30); var fav = emptyList<Halt>()
+        fun wache(vararg l: Halt) = Wache { fav }.apply { merken(nord(0), l.map(::stelle)) }
+        val w = wache(a, b); assertEquals(a, w.erste(nord(20))); assertFalse(w.unsicher)
+        assertNull("Unterwegs, noch nicht erreicht", w.weiter(nord(230))); assertNull("Fährt durch", w.weiter(nord(400, tempo = 9f))); assertEquals(a, w.aktuell)
+        assertNull("Zu ungenau", w.weiter(nord(400, genau = 300f))); assertEquals("Hält dort", b, w.weiter(nord(400, tempo = 0.4f))); assertNull("Nur einmal", w.weiter(nord(405)))
+        assertNull("Zwischen beiden bleibt es dabei", w.weiter(nord(190)).let { if (it == a) null else it })
+        // Ein springender Standort lässt nichts zappeln
+        val z = wache(a, h("400", 60)); z.erste(nord(5)); for (m in listOf(30, 45, 20, 48, 10)) assertNull("bei $m", z.weiter(nord(m))); assertEquals("400", z.weiter(nord(60))!!.name); for (m in listOf(30, 15, 45)) assertNull("zurück bei $m", z.weiter(nord(m)))
+        // Dicht beieinander: Hinweis, oder der Favorit, oder der weiter oben stehende
+        val d = wache(a, nah, h("500", -35)); assertEquals(a, d.erste(nord(0))); assertTrue(d.unsicher); fav = listOf(nah.copy(id = nah.id + ":1:2")); assertEquals(nah, d.erste(nord(0))); assertFalse(d.unsicher)
+        assertNull("Der Favorit bleibt", d.weiter(nord(-5))); fav = listOf(h("500", -35), nah); assertEquals("500", d.erste(nord(0))!!.name)
+        fav = listOf(b); assertEquals("Ein ferner Favorit zählt nicht", a, w.erste(nord(0)))
+        assertNull("Weit und breit nichts", wache(h("600", 1500)).erste(nord(0))); assertFalse(w.fragen(nord(90))); assertTrue(w.fragen(nord(130)))
+    }
+    @Test fun favoritenReihenfolge() {
+        val s = c.app.speicher; s.favoriten().forEach { s.favoritUmschalten(it) }; val l = listOf("Eins", "Zwei", "Drei").mapIndexed { i, n -> marburg.copy(id = "de:06534:$i", name = n) }; l.forEach { s.favoritUmschalten(it) }
+        fun namen() = s.favoritenGezeigt().map { it.name }
+        standort(); val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        fun ruhe() { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(400)); legen(a) }
+        fun aktionen(n: String) = karten(a).first { it.contentDescription.startsWith(n) }.createAccessibilityNodeInfo().actionList.mapNotNull { it.label?.toString() }
+        try {
+            knopf(a, "Favoriten").performClick(); warten { legen(a); karten(a).size == 3 }; assertTrue("Nach oben" in aktionen("Zwei"))
+            knopf(a, "Einstellungen").performClick(); radio(a, "Zuletzt genutzte oben").performClick(); assertEquals("Noch keiner genutzt", listOf("Eins", "Zwei", "Drei"), namen())
+            // Eine selbst geöffnete Tafel zählt, eine der Automatik nicht
+            Robolectric.buildActivity(TafelActivity::class.java, TafelActivity.absicht(c, l[2])).setup().get().finish(); Robolectric.buildActivity(TafelActivity::class.java, TafelActivity.absicht(c, l[1]).putExtra("automatik", true)).setup().get().finish(); assertEquals(listOf("Drei", "Eins", "Zwei"), namen())
+            sichtbar(a).first { (it as? TextView)?.text == "Favoriten" && it !is android.widget.RadioButton && it.isClickable }.performClick(); ruhe(); warten { legen(a); karten(a).size == 3 }; assertTrue(karten(a).minBy { it.top }.contentDescription.startsWith("Drei"))
+            assertEquals("Verschieben entfällt, Entfernen bleibt", listOf("Aus Favoriten entfernen"), aktionen("Eins").filter { it.startsWith("Nach") || it.startsWith("An die") || it.startsWith("Aus") || it.startsWith("Versch") })
+            karten(a).minBy { it.top }.performClick(); assertTrue("Öffnet den gezeigten", "Drei" in shadowOf(a).nextStartedActivity.getStringExtra("halt")!!)
+            karten(a).first { it.contentDescription.startsWith("Drei") }.let { k -> k.performAccessibilityAction(k.createAccessibilityNodeInfo().actionList.single { it.label == "Aus Favoriten entfernen" }.id, null) }; ruhe(); assertEquals(listOf("Eins", "Zwei"), namen())
+            knopf(a, "Rückgängig: Drei").performClick(); ruhe(); assertEquals(listOf("Drei", "Eins", "Zwei"), namen())
+            knopf(a, "Einstellungen").performClick(); radio(a, "Eigene Reihenfolge").performClick(); assertEquals("Vorige Reihenfolge", listOf("Eins", "Zwei", "Drei"), namen())
+            sichtbar(a).first { (it as? TextView)?.text == "Favoriten" && it !is android.widget.RadioButton && it.isClickable }.performClick(); ruhe(); warten { legen(a); karten(a).size == 3 }; assertTrue("Nach oben" in aktionen("Zwei"))
+        } finally { s.zuletztOben = false; l.forEach { if (s.istFavorit(it)) s.favoritUmschalten(it) }; a.finish() }
+    }
+    private fun radio(a: android.app.Activity, t: String) = alle(a.window.decorView).filterIsInstance<android.widget.RadioButton>().first { it.text == t }
+    private fun melde(lat: Double, lon: Double, tempo: Float = 0f, genau: Float = 8f) {
+        shadowOf(c.getSystemService(LocationManager::class.java)).simulateLocation(LocationManager.GPS_PROVIDER, Location(LocationManager.GPS_PROVIDER).apply { latitude = lat; longitude = lon; accuracy = genau; speed = tempo; time = System.currentTimeMillis(); elapsedRealtimeNanos = android.os.SystemClock.elapsedRealtimeNanos() })
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(2100))
+    }
+    private fun gps() { standort(); shadowOf(c.getSystemService(LocationManager::class.java)).setProviderEnabled(LocationManager.GPS_PROVIDER, true) }
+    @Test fun startMitTafel() {
+        gps(); val s = c.app.speicher; s.favoriten().forEach { s.favoritUmschalten(it) }; s.start = "tafel"
+        try {
+            val m = Robolectric.buildActivity(MainActivity::class.java).setup(); val a = m.get(); legen(a); assertTrue(sichtbar(a).any { (it as? TextView)?.text == "Standort wird ermittelt" }); assertTrue("Dahinter ist nichts zu lesen", sichtbar(a).none { it is EditText }); assertEquals("Abfahrtstafel", a.title); bild(a, "start_lok")
+            melde(50.70612, 8.69812); warten { shadowOf(a).peekNextStartedActivity() != null }; val i = shadowOf(a).nextStartedActivity; assertEquals(TafelActivity::class.java.name, i.component!!.className); assertTrue("Fronhausen" in i.getStringExtra("halt")!!)
+            val tc = Robolectric.buildActivity(TafelActivity::class.java, i).setup(); val t = tc.get(); m.pause().stop(); assertTrue(c.app.automatik); warten { legen(t); karten(t).size >= 3 }; bild(t, "tafel_automatik")
+            val an = { t.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0 }; assertTrue("Bildschirm bleibt an", an()); val erster = titel(t); assertTrue(erster, erster.startsWith("Fronhausen"))
+            // Eine andere Haltestelle aus den Daten: im Vorbeifahren still, beim Halten Wechsel
+            val ziel = runBlocking { Quelle.stellen(50.70612, 8.69812) }.map { it to it.meter(Ort(50.70612, 8.69812, 0f)) }.filter { it.second in 250..1100 }.minBy { it.second }.first; val (la, lo) = ziel.punkte[0]
+            melde(la, lo, tempo = 12f); assertEquals(erster, titel(t))
+            // Während einer Auswahl bleibt alles stehen
+            sichtbar(t).first { it.contentDescription?.startsWith("Verkehrsmittel für diese") == true }.performClick(); melde(la, lo); assertTrue(titel(t).startsWith("Verkehrsmittel")); knopf(t, "Fertig").performClick(); assertEquals(erster, titel(t))
+            val wunsch = { melde(la, lo); titel(t) != erster }; warten(wunsch); val neu = titel(t); println("Wechsel $erster nach $neu"); warten { legen(t); karten(t).size >= 3 }; assertTrue(c.app.wache.aktuell!!.name == neu)
+            // Drehen behält die Haltestelle und die Automatik
+            val b = android.os.Bundle(); t.let { tc.saveInstanceState(b) }; assertEquals(neu, Halt.aus(JSONObject(b.getString("halt")!!)).name); assertTrue(b.getBoolean("automatik"))
+            // Der Reiter Favoriten beendet die Automatik
+            knopf(t, "Favoriten").performClick(); val f = shadowOf(t).nextStartedActivity; assertEquals(1, f.getIntExtra("reiter", 0)); assertFalse(c.app.automatik); assertFalse(an()); tc.pause().stop()
+            m.newIntent(f).restart().start().resume(); assertEquals("Favoriten", titel(a)); assertTrue(sichtbar(a).none { (it as? TextView)?.text == "Standort wird ermittelt" }); t.finish(); a.finish()
+        } finally { s.start = "haltestellen"; c.app.automatik = false }
+    }
+    @Test fun startOhneStandortNimmtDieListe() {
+        gps(); c.app.speicher.start = "tafel"
+        try {
+            val a = Robolectric.buildActivity(MainActivity::class.java).setup().get(); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(11)); assertFalse(c.app.automatik); assertTrue(sichtbar(a).any { (it as? TextView)?.text == "Der genaue Standort ist noch nicht bekannt." }); assertEquals("Haltestellen in der Nähe", titel(a)); assertNull(shadowOf(a).nextStartedActivity); bild(a, "start_liste"); a.finish()
+            val b = Robolectric.buildActivity(MainActivity::class.java).setup().get(); b.onBackPressedDispatcher.onBackPressed(); assertFalse("Zurück führt zur Liste", b.isFinishing); assertEquals("Haltestellen in der Nähe", titel(b)); b.finish()
+            code = "500 Kaputt"; val n = Robolectric.buildActivity(MainActivity::class.java).setup().get(); melde(50.70612, 8.69812); warten { sichtbar(n).any { (it as? TextView)?.text == "Keine Verbindung zum Fahrplandienst." } }; n.finish()
+        } finally { c.app.speicher.start = "haltestellen"; code = "200 OK" }
+    }
+    @Test fun startMitFavoritenUndErklaerung() {
+        standort(); val s = c.app.speicher; s.start = "favoriten"
+        try {
+            val a = Robolectric.buildActivity(MainActivity::class.java).setup().get(); assertEquals("Favoriten", titel(a)); assertEquals("Favoriten", a.title.toString()); val vorher = ShadowAlertDialog.getShownDialogs().size
+            radio(a, "Haltestellen in der Nähe").performClick(); assertEquals("Ohne Erklärung", vorher, ShadowAlertDialog.getShownDialogs().size)
+            radio(a, "Nächste Abfahrtstafel, wechselt mit dem Standort").performClick(); val d = ShadowAlertDialog.getLatestAlertDialog(); assertTrue(shadowOf(d).message.startsWith("Die App startet künftig")); d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick(); assertEquals("tafel", s.start)
+            radio(a, "Nächste Abfahrtstafel, wechselt mit dem Standort").performClick(); assertEquals("Nur beim Umstellen", vorher + 1, ShadowAlertDialog.getShownDialogs().size); a.finish()
+        } finally { s.start = "haltestellen" }
+    }
+    /** Mit Automatik schließt sich die App beim Verlassen. Geht nur der Bildschirm aus, bleibt sie. */
+    @Test fun verlassen() {
+        gps(); val s = c.app.speicher; s.start = "tafel"; val strom = shadowOf(c.getSystemService(android.os.PowerManager::class.java))
+        try {
+            val t = Robolectric.buildActivity(TafelActivity::class.java, TafelActivity.absicht(c, marburg).putExtra("automatik", true)).setup(); assertTrue(c.app.automatik)
+            strom.turnScreenOn(false); t.pause().stop(); assertTrue("Bildschirm aus", c.app.automatik); strom.turnScreenOn(true); t.restart().start().resume(); assertTrue(c.app.automatik)
+            t.pause().stop(); assertFalse("Verlassen", c.app.automatik); t.get().finish()
+            // Auch mit abgeschalteter Automatik schließt sie sich, aber nicht beim Öffnen des Browsers und nicht mit anderer Einstellung
+            fun geschlossen(vorher: () -> Unit = {}): Boolean { val o = Robolectric.buildActivity(TafelActivity::class.java, TafelActivity.absicht(c, marburg)).setup(); assertFalse(c.app.automatik); vorher(); c.app.geschlossen = 0; o.pause().stop(); o.get().finish(); return c.app.geschlossen > 0 }
+            assertTrue(geschlossen()); assertFalse(geschlossen { c.app.kurzWeg = true }); s.start = "favoriten"; assertFalse(geschlossen())
+        } finally { s.start = "haltestellen"; c.app.automatik = false; strom.turnScreenOn(true) }
     }
     @Test fun hell() { hauptseite("_hell"); c.app.speicher.favoritUmschalten(marburg); unterseiten("_hell") }
     @Test fun dunkel() { RuntimeEnvironment.setQualifiers("+night"); c.app.speicher.ansicht = "dunkel"; c.app.ansichtAnwenden(); hauptseite("_dunkel"); c.app.speicher.favoritUmschalten(marburg); unterseiten("_dunkel") }
