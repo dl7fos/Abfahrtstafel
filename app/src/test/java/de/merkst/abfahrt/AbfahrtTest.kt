@@ -364,7 +364,15 @@ class AbfahrtTest {
         val d = wache(a, nah, h("500", -35)); assertEquals(a, d.erste(nord(0))); assertTrue(d.unsicher); fav = listOf(nah.copy(id = nah.id + ":1:2")); assertEquals(nah, d.erste(nord(0))); assertFalse(d.unsicher)
         assertNull("Der Favorit bleibt", d.weiter(nord(-5))); fav = listOf(h("500", -35), nah); assertEquals("500", d.erste(nord(0))!!.name)
         fav = listOf(b); assertEquals("Ein ferner Favorit zählt nicht", a, w.erste(nord(0)))
-        assertNull("Weit und breit nichts", wache(h("600", 1500)).erste(nord(0))); assertFalse(w.fragen(nord(90))); assertTrue(w.fragen(nord(130)))
+        assertNull("Weit und breit nichts", wache(h("600", 1500)).erste(nord(0))); assertFalse(w.fragen(nord(390))); assertTrue(w.fragen(nord(430))); assertTrue(w.vorausfragen(nord(430, tempo = 12f))); assertFalse(w.vorausfragen(nord(430, tempo = 40f)))
+    }
+    /** Zu Fuß wechselt die Tafel erst beim Stehenbleiben direkt an der Haltestelle, im Bus beim Halten auch etwas davor. */
+    @Test fun wacheZuFussUndImBus() {
+        val a = halt("100", 50.0); val b = halt("200", 50.0 + 400 / 111_195.0); var zeit = 0L
+        val w = Wache({ zeit }) { emptyList() }.apply { merken(nord(0), listOf(a, b).map(::stelle)); erste(nord(0)) }
+        assertNull("Geht vorbei", w.weiter(nord(400, tempo = 1.4f))); assertNull("Steht zu weit weg", w.weiter(nord(355))); assertEquals("Bleibt stehen", b, w.weiter(nord(385)))
+        w.erste(nord(0)); assertNull(w.weiter(nord(200, tempo = 11f))); zeit = 60_000; assertNull("Ampel weit davor", w.weiter(nord(300))); assertEquals("Bus hält", b, w.weiter(nord(355, tempo = 1f)))
+        w.erste(nord(0)); zeit = 400_000; assertNull("Längst ausgestiegen", w.weiter(nord(355)))
     }
     @Test fun favoritenReihenfolge() {
         val s = c.app.speicher; s.favoriten().forEach { s.favoritUmschalten(it) }; val l = listOf("Eins", "Zwei", "Drei").mapIndexed { i, n -> marburg.copy(id = "de:06534:$i", name = n) }; l.forEach { s.favoritUmschalten(it) }
@@ -402,6 +410,10 @@ class AbfahrtTest {
             // Eine andere Haltestelle aus den Daten: im Vorbeifahren still, beim Halten Wechsel
             val ziel = runBlocking { Quelle.stellen(50.70612, 8.69812) }.map { it to it.meter(Ort(50.70612, 8.69812, 0f)) }.filter { it.second in 250..1100 }.minBy { it.second }.first; val (la, lo) = ziel.punkte[0]
             melde(la, lo, tempo = 12f); assertEquals(erster, titel(t))
+            // „Neu laden“ holt auch während der Fahrt den Standort und nennt die neue Haltestelle, zurück genauso
+            val neuKnopf = { sichtbar(t).first { it.contentDescription == "Aktualisieren" }.performClick() }
+            neuKnopf(); warten { titel(t) != erster }; println("Neu geladen: ${titel(t)}"); warten { legen(t); karten(t).size >= 3 }
+            melde(50.70612, 8.69812, tempo = 12f); neuKnopf(); warten { titel(t) == erster }; melde(la, lo, tempo = 12f)
             // Während einer Auswahl bleibt alles stehen
             sichtbar(t).first { it.contentDescription?.startsWith("Verkehrsmittel für diese") == true }.performClick(); melde(la, lo); assertTrue(titel(t).startsWith("Verkehrsmittel")); knopf(t, "Fertig").performClick(); assertEquals(erster, titel(t))
             val wunsch = { melde(la, lo); titel(t) != erster }; warten(wunsch); val neu = titel(t); println("Wechsel $erster nach $neu"); warten { legen(t); karten(t).size >= 3 }; assertTrue(c.app.wache.aktuell!!.name == neu)

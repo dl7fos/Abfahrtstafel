@@ -503,11 +503,13 @@ class MainActivity : Grundseite() {
     override fun onStop() { rueckZeigen(null); if (startbild == null) title = kopf.text; super.onStop(); if (startJob?.isActive != true) startbildWeg() }
     override fun onStart() {
         super.onStart(); favoritenZeigen()
-        if (startbild == null) { app.automatik = false; if (darf() && (erlauben.visibility == View.VISIBLE || (nah.isEmpty() && job?.isActive != true))) orten() }
+        if (startbild == null) { app.automatik = false; if (darf() && (erlauben.visibility == View.VISIBLE || (job?.isActive != true && (nah.isEmpty() || veraltet())))) orten() }
     }
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); if (i.hasExtra("reiter")) { zeigen(i.getIntExtra("reiter", 0)); title = kopf.text } }
 
     private fun genau() = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    /** Wer nach einer Weile zurückkommt, ist oft schon woanders. */
+    private fun veraltet() = app.ort.let { it == null || android.os.SystemClock.elapsedRealtime() - it.elapsedRealtimeNanos / 1_000_000 > 120_000 }
     private val startZurueck = object : OnBackPressedCallback(false) { override fun handleOnBackPressed() = startAbbrechen("") }
     /** Start mit der Abfahrtstafel: Startbild zeigen, den Standort abwarten, die nächste Haltestelle öffnen. Klappt das nicht, geht es mit der Liste weiter. */
     private fun automatik() {
@@ -734,7 +736,7 @@ class TafelActivity : Grundseite() {
         }
         mehr = turm(tr("Später"), tr("Spätere Fahrten"), R.drawable.s_mehr) { laden(mehr = true) }
         unten.addView(LinearLayout(this).apply {
-            for (k in listOf(stern, mehr, turm(tr("Neu laden"), tr("Aktualisieren"), R.drawable.s_neu) { laden(ansagen = true) }, turm(tr("Kopieren"), tr("Kopieren"), R.drawable.s_kopieren) { kopieren() })) addView(k, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
+            for (k in listOf(stern, mehr, turm(tr("Neu laden"), tr("Aktualisieren"), R.drawable.s_neu) { neuLaden() }, turm(tr("Kopieren"), tr("Kopieren"), R.drawable.s_kopieren) { kopieren() })) addView(k, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         // Als Startseite braucht die Tafel auch die Wege zu Favoriten und Einstellungen. Jeder davon beendet die Automatik
         if (automatik) { unten.addView(reiterzeile { i -> automatikAus(); startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("reiter", i)) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(6) }); window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); if (b == null && app.wache.unsicher) sagenNachStart(tr("Weitere Haltestellen in der Nähe")) else if (b != null) frisch = true }
@@ -753,15 +755,29 @@ class TafelActivity : Grundseite() {
     /** Ein neuer Standort. Solange gesucht oder ausgewählt wird, bleibt die Tafel stehen, der nächste Standort kommt gleich. */
     private fun standort(o: Ort) {
         if (!automatik || beschaeftigt || wechselJob?.isActive == true || o.genau > Wache.UNGENAU) return
-        val w = app.wache; val neuStart = frisch; if (!neuStart && w.faehrt(o)) return
+        val w = app.wache; val neuStart = frisch; val faehrt = !neuStart && w.faehrt(o); if (faehrt && !w.vorausfragen(o)) return
         wechselJob = lifecycleScope.launch {
             if (w.fragen(o)) {
                 if (android.os.SystemClock.elapsedRealtime() - gescheitert < 15_000) return@launch
                 try { w.merken(o, Quelle.stellen(o.lat, o.lon)); gescheitert = 0 } catch (e: IOException) { gescheitert = android.os.SystemClock.elapsedRealtime(); return@launch }
             }
-            if (!automatik || beschaeftigt || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@launch
+            if (faehrt || !automatik || beschaeftigt || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@launch
             frisch = false; val h = if (neuStart) w.erste(o) else w.weiter(o)
             if (h != null && h.id != halt.id && h.name != halt.name) wechseln(h)
+        }
+    }
+    /** Der Knopf zum Aktualisieren. Folgt die Tafel dem Standort, zählt auch der neu, selbst während der Fahrt. Sonst bleibt die gewählte Haltestelle. */
+    private fun neuLaden() {
+        if (!automatik) { laden(ansagen = true); return }
+        wechselJob?.cancel()
+        wechselJob = lifecycleScope.launch {
+            val w = app.wache; stand(tr("Standort wird ermittelt"))
+            val o = withTimeoutOrNull(8_000) { var x: Ort?; while (true) { x = ortung.jetzt(5_000)?.takeIf { it.genau <= Wache.UNGENAU }; if (x != null) break; delay(250) }; x }
+            if (o == null) { laden(); sagen(tr("Der genaue Standort ist noch nicht bekannt.")); return@launch }
+            if (w.fragen(o)) try { w.merken(o, Quelle.stellen(o.lat, o.lon)); gescheitert = 0 } catch (e: IOException) { laden(ansagen = true); return@launch }
+            if (!automatik) return@launch
+            val h = w.erste(o)
+            if (h != null && h.id != halt.id && h.name != halt.name) wechseln(h) else laden(ansagen = true)
         }
     }
     /** Zeigt eine andere Haltestelle auf derselben Seite. TalkBack bekommt nur den Namen. */
@@ -930,7 +946,7 @@ private fun ueber() = listOf(
 private fun anleitung() = listOf(
     tr("Haltestellen: Unter „Umgebung“ stehen die zehn nächsten Haltestellen. Andere findet das Suchfeld ab drei Buchstaben. Antippen öffnet die Tafel einer Haltestelle."),
     tr("Starten mit: In den Einstellungen lässt sich wählen, womit die App beginnt: mit den Haltestellen in der Nähe, mit der nächsten Abfahrtstafel oder mit den Favoriten."),
-    tr("Nächste Abfahrtstafel: Die App ermittelt den Standort und öffnet gleich die Tafel der nächsten Haltestelle. Sie wechselt von selbst, sobald eine andere Haltestelle erreicht ist, TalkBack nennt dann den Namen. Während der Fahrt bleibt die Tafel stehen und wechselt erst, wenn Bus oder Bahn an einer Haltestelle hält. So lässt sich eine Fahrt mitverfolgen. Als Signal zum Aussteigen taugt das nicht: Der Name kommt erst beim Halten, und an Haltestellen ohne Halt bleibt die App still."),
+    tr("Nächste Abfahrtstafel: Die App ermittelt den Standort und öffnet gleich die Tafel der nächsten Haltestelle. Sie wechselt von selbst, sobald eine andere Haltestelle erreicht ist, TalkBack nennt dann den Namen. Während der Fahrt bleibt die Tafel stehen und wechselt erst, wenn Bus oder Bahn an einer Haltestelle hält. Zu Fuß wechselt sie erst beim Stehenbleiben an einer Haltestelle. „Aktualisieren“ ermittelt auch den Standort neu und zeigt sofort die nächste Haltestelle, selbst während der Fahrt. So lässt sich eine Fahrt mitverfolgen. Als Signal zum Aussteigen taugt das nicht: Der Name kommt erst beim Halten, und an Haltestellen ohne Halt bleibt die App still."),
     tr("Automatik beenden: Zurück, die Reiter unten oder eine selbst gewählte Haltestelle beenden die Automatik bis zum nächsten Start der App. Solange sie läuft, bleibt der Bildschirm an, das braucht mehr Akku. Mit dieser Einstellung schließt sich die App beim Verlassen immer ganz, auch wenn die Automatik gerade beendet ist. Das nächste Öffnen beginnt deshalb wieder mit der nächsten Haltestelle. Nach der Ein-Aus-Taste ist die App noch da und sucht neu."),
     tr("Tipp: Favoriten werden bevorzugt. Liegen mehrere Haltestellen dicht beieinander, öffnet sich die Tafel des Favoriten. Bei mehreren Favoriten gilt deren Reihenfolge in der Liste. Ist kein Favorit dabei, steht unter der Überschrift „Weitere Haltestellen in der Nähe“."),
     tr("Grenzen der Automatik: Zwischen hohen Häusern ist der Standort ungenau, dann kann die Nachbarhaltestelle erscheinen. Hält der Bus an einer Ampel neben einer Haltestelle, wechselt die Tafel ebenfalls. Im Tunnel fehlt der Standort, dort bleibt die letzte Tafel stehen. Ohne genauen Standort oder ohne Haltestelle im Umkreis von einem Kilometer erscheint die Haltestellenliste."),
