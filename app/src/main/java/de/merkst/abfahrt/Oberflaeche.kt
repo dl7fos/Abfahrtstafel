@@ -938,7 +938,7 @@ class FahrtActivity : Grundseite() {
 }
 
 private fun ueber() = listOf(
-    tr("Abfahrten in der Nähe, für blinde, sehbehinderte und sehende Menschen. Von merkst.de, Stephan Merk. Kostenlos und ohne Werbung."),
+    tr("Abfahrten in der Nähe, für blinde, sehbehinderte und sehende Menschen. Von merkst.de, Stephan Merk. Kostenlos und ohne Werbung. Gebaut mit KI."),
     tr("Datenschutz: Der Standort bleibt auf dem Gerät. Für die Suche nach Haltestellen in der Nähe geht nur eine auf etwa 100 Meter gerundete Angabe an Transitous, bei der Textsuche eine auf etwa einen Kilometer gerundete. Favoriten und Einstellungen verlassen das Gerät nicht."),
     tr("Schrift Source Sans 3, Adobe, SIL Open Font License 1.1. Material Icons und Android-Bibliotheken von Google, Kotlin von JetBrains, Apache-Lizenz 2.0."),
 ).joinToString("\n\n")
